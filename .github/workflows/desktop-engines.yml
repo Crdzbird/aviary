@@ -207,7 +207,8 @@ jobs:
           tail -6 pubspec.yaml
       - name: Engine from source (no prebuilt engine staged)
         if: matrix.engine == 'source'
-        run: printf '\nhooks:\n  user_defines:\n    aviary_dart:\n      engine: source\n' >> pubspec.yaml
+        run: |
+          printf '\nhooks:\n  user_defines:\n    aviary_dart:\n      engine: source\n' >> pubspec.yaml
       - uses: subosito/flutter-action@v2
         if: runner.os != 'Linux' || runner.arch != 'ARM64'
         with:
@@ -254,7 +255,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/release/desktop_engines.sh stage dist
-          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
       - name: Attach them to the release
         env:
           GH_TOKEN: ${{ github.token }}
