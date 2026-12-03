@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- Linux desktop (x64 and arm64): the plugin declares Linux and an app gets
-  the self contained engine from `aviary_dart`'s build hook, with its own
-  private copy of CipherBird. Windows is declared; its engine does not ship
-  yet.
+- Linux desktop (x64 and arm64) and Windows desktop (x64): the plugin
+  declares both and an app gets the self contained engine from
+  `aviary_dart`'s build hook during `flutter build linux` or `flutter build
+  windows`, with its own private copy of CipherBird and nothing to run by
+  hand. See `aviary_dart`'s changelog.
 
 ## 1.1.1
 

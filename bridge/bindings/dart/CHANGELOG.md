@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Windows x64: `aviary_c.dll`, built with MinGW-w64. The TCP transport and
+  the admission socket run on Winsock 2.
+- The Linux and Windows engines are no longer in the package or the
+  repository. CI builds, tests and attests them on their own operating
+  systems against CipherBird's attested static archive (pinned by SHA-256
+  in `cmake/cipherbird_pin.cmake`), and the build hook gets the engine by
+  itself: a staged engine checked against `native/desktop_engines.sha256`,
+  a build from the C++ sources in a git or path checkout, or a download
+  of the pinned release asset of this version. A file whose SHA-256 is not
+  the pinned one fails the build. `hooks.user_defines.aviary_dart.engine`
+  and `engine_mirror` choose the path or a mirror.
+- The Linux engines need glibc 2.35 or newer (built on Ubuntu 22.04, with
+  libstdc++ linked in).
+
 ## 1.1.1
 
 The bundled macOS, Linux and web engines are rebuilt from Aviary 1.1.1

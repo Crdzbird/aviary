@@ -51,9 +51,8 @@ dependencies:
   aviary: ^1.1.1
 ```
 
-Android, iOS, macOS and Linux desktop (x64 and arm64) are supported.
-Windows is declared but has no engine yet (see "Desktop: Linux and
-Windows" below). The native library is bundled per platform and loaded
+Android, iOS, macOS, Linux desktop (x64 and arm64) and Windows desktop
+(x64) are supported. The native library is bundled per platform and loaded
 automatically; call `Aviary.ensureInitialized()` once at start to warm it
 off the UI isolate.
 
@@ -107,32 +106,26 @@ the Dart loader, so an app does not have to do anything.
 An app gets the engine on the desktop through `aviary_dart`'s build hook,
 not through this plugin's native build: the plugin's `linux/` and
 `windows/` CMake files bundle nothing. When Flutter builds the app, the
-hook copies the prebuilt engine for the target from `aviary_dart`'s
-`native/<os>-<arch>/` directory into the bundle as a native code asset,
-and the Dart loader opens it from there. There is nothing to configure:
+hook puts the engine for the target into the bundle as a native code asset
+and the Dart loader opens it from there, with nothing to run by hand:
 
 ```bash
-flutter build linux
-ls build/linux/x64/release/bundle/lib/libaviary_c.so
+flutter build linux     # bundle/lib/libaviary_c.so
+flutter build windows   # aviary_c.dll next to the executable
 ```
 
-On Linux that engine is `libaviary_c.so` for x64 or arm64. It is self
-contained: CipherBird and its dependencies (OpenSSL 3.6 built from source,
-libsodium, liboqs, blst, secp256k1, BLAKE3) are linked in with their
-symbols kept private, so it needs only glibc and libstdc++ and exports no
-`cipherbird_*` symbol. It therefore does not look for the `cipherbird`
-package's library at all, and both can be loaded in one process without
-clashing. The cost is a second copy of the CipherBird code when the app
-also uses the `cipherbird` package on Linux (the whole engine is 8.7 MB on
-x64 and 7.0 MB on arm64); `aviary_crypto_backend_version` names the
-CipherBird revision it was built from.
-
-On Windows the hook looks for `native/windows-x64/aviary_c.dll`, and the
-loader opens `aviary_c.dll` through the DLL search path, which starts next
-to the executable. No such DLL ships yet,
-so `Aviary.instance` fails on Windows until one does. Building it needs
-CipherBird's dependencies built for Windows, which CipherBird does not
-provide yet, and a Winsock port of the two TCP transport sources
-(`src/p2p/tcp_transport.cpp` and `src/p2p/admission_socket.cpp` use POSIX
-sockets and `poll`); the rest of the engine compiles with mingw-w64.
-`AVIARY_DYLIB` set to a DLL path overrides the lookup for testing.
+The engine is CI built, attested and pinned by SHA-256 in `aviary_dart`;
+with this package from pub.dev the hook downloads the engine of its
+version from the GitHub release and refuses any other file, and with a
+path or git dependency it builds the engine from the sources instead. Each
+engine is self contained: CipherBird and its dependencies are linked in
+with their symbols kept private, so it needs only the system C library,
+exports no `cipherbird_*` symbol, and loads next to the `cipherbird`
+package's own library without clashing (at the cost of a second copy of
+the CipherBird code). `aviary_crypto_backend_version` names the CipherBird
+release it was built from. The design, the `hooks.user_defines` switches
+and the end user and build machine requirements are in the `aviary_dart`
+README, "Linux and Windows engines". In short: users need glibc 2.35 or
+newer on Linux, or Windows 10 or 11 on x64, and nothing else; a build
+machine needs HTTPS to GitHub, or for a source build CMake, Ninja and a
+C++20 compiler (MinGW-w64 from MSYS2 UCRT64 on Windows).

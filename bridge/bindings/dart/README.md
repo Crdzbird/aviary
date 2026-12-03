@@ -51,19 +51,97 @@ dependencies:
   aviary_dart: ^1.1.1
 ```
 
-The engine ships inside the package under `native/darwin-arm64`,
-`native/linux-x64` and `native/linux-arm64`, and the package's build hook
-(`hook/build.dart`) bundles it as a code asset. `dart build cli` therefore
-produces a bundle that carries `libaviary_c` in `bundle/lib` and runs on any
-machine with no package config and no setup; `dart run` and `dart test` load
-the same asset. On macOS the hook skips the asset when the application
-depends on the `aviary` or `aviary_lite` plugin, because those link the
-engine into the app themselves and a second copy would be dead weight.
-`dart compile exe` does not run build hooks, so use `dart build cli` for
-executables. The hook also bundles `native/windows-x64/aviary_c.dll` when
-that file exists; no Windows binary ships yet because the CipherBird engine
-has no Windows build. Anywhere else, point `AVIARY_DYLIB` at a built
-`libaviary_c` library. `Aviary.loadedFrom` reports which path won.
+The package's build hook (`hook/build.dart`) bundles the engine as a code
+asset. `dart build cli` therefore produces a bundle that carries
+`libaviary_c` in `bundle/lib` and runs on any machine with no package config
+and no setup; `dart run`, `dart test` and `flutter build` load the same
+asset. `dart compile exe` does not run build hooks, so use `dart build cli`
+for executables. `Aviary.loadedFrom` reports which library was opened, and
+`AVIARY_DYLIB` set to a library path overrides the lookup for testing.
+
+On macOS the engine ships inside the package under `native/darwin-arm64`,
+and the hook skips it when the application depends on the `aviary` or
+`aviary_lite` plugin, because those link the engine into the app themselves
+and a second copy would be dead weight. On Linux and Windows the hook gets
+the engine by itself; see the next section.
+
+## Linux and Windows engines
+
+There are three engines: `libaviary_c-linux-x64.so`,
+`libaviary_c-linux-arm64.so` and `aviary_c-windows-x64.dll`. None is
+committed to the repository and none is built by hand. The Desktop engines
+workflow (`.github/workflows/desktop-engines.yml`) builds each one on its
+own operating system with `scripts/desktop/build_engine.sh`, runs the C++
+suite against the same build, checks that it exports exactly the 265
+functions of `aviary_c.h` and needs nothing beyond the system C library,
+attests it, and then runs this package's suite and the engine vectors
+against it through the hook. `native/desktop_engines.sha256` pins the
+SHA-256 of the engines a package version accepts, and `desktop_engines.run`
+names the run that built them (`scripts/release/desktop_engines.sh pin`).
+Tagging `aviary_dart-v<version>` attaches exactly those pinned files to the
+GitHub release of that tag.
+
+Each engine is self contained. CipherBird is linked in from the static
+archive its own CI builds and attests, taken from the CipherBird release
+pinned in `cmake/cipherbird_pin.cmake` and refused at configure time unless
+its SHA-256 matches; its symbols stay out of the engine's export table, so
+the engine never clashes with the `cipherbird` package's library in the
+same process. libstdc++ and libgcc (and winpthread on Windows) are linked
+in as well.
+
+When a Dart or Flutter build targets Linux or Windows, the hook takes the
+first of these that applies and fails the build if the result does not
+check out:
+
+1. **Staged.** `native/<os>-<arch>/` holds an engine (a package staged from
+   the release before publishing, or a CI run). It is used only if its
+   SHA-256 is the pinned one.
+2. **Source.** The package sits in a checkout of this repository, as with
+   a `path` or `git` dependency. The hook builds the engine from the C++
+   sources with CMake and Ninja, linking the pinned CipherBird archive
+   (downloaded and checked once, then cached in the build's output
+   directory), and rebuilds it when a source file changes.
+3. **Download.** Otherwise, as for a package from pub.dev, the hook
+   downloads the engine for the target from the
+   `aviary_dart-v<version>` release on GitHub and accepts it only if its
+   SHA-256 is the pinned one. A verified copy is cached, so later builds
+   do not touch the network.
+
+An app can force one path, or point the download at a mirror (a URL or a
+directory holding the files under their release names; the pins still
+decide what is accepted), in its own `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    aviary_dart:
+      engine: download        # auto (default), prebuilt, source or download
+      engine_mirror: https://mirror.example.com/aviary/
+```
+
+### Requirements
+
+To run an app (end users): nothing to install.
+
+| Target | Runs on |
+|---|---|
+| Linux x64, Linux arm64 | glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) |
+| Windows x64 | Windows 10 or 11, x64 (the Universal C Runtime ships with them) |
+
+To build an app (build machines):
+
+- **From pub.dev (download path):** HTTPS access to `github.com` and its
+  release download host during the first build for each target, through
+  `http_proxy` and `https_proxy` when set, or a mirror as above. No C++
+  toolchain.
+- **From a checkout (source path):** network access to the CipherBird
+  release on the first build, CMake 3.20 or newer, Ninja, and a C++20
+  compiler. On Linux that is GCC 12 or newer (or a Clang with libstdc++ 12
+  or newer). On Windows it is MinGW-w64 from MSYS2 UCRT64 (`pacman -S
+  mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake
+  mingw-w64-ucrt-x86_64-ninja`) with its `ucrt64\bin` on `PATH`, because
+  CipherBird's Windows archive is a MinGW archive that MSVC cannot link.
+  Flutter's own Windows build still uses Visual Studio as usual.
 
 ## Use
 
