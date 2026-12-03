@@ -10,6 +10,7 @@ import '../hook/src/engine_download.dart';
 import '../hook/src/engine_pins.dart';
 
 const _asset = 'libaviary_c-linux-x64.so';
+const _file = 'libaviary_c.so';
 final _engine = List<int>.generate(4096, (i) => i * 7 % 251);
 
 Future<EnginePins> _pins(Directory dir, List<int> pinned) async {
@@ -45,10 +46,11 @@ void main() {
     final base = Uri.parse('http://127.0.0.1:${server.port}/releases/');
     final cache = Uri.directory('${dir.path}/cache');
     final download = EngineDownload(cache, base, await _pins(dir, _engine));
-    final file = await download.fetch(_asset);
+    final file = await download.fetch(_asset, _file);
     expect(await file.readAsBytes(), _engine);
+    expect(file.uri.pathSegments.last, _file);
     await server.close(force: true);
-    final again = await download.fetch(_asset);
+    final again = await download.fetch(_asset, _file);
     expect(again.path, file.path);
   });
 
@@ -58,7 +60,10 @@ void main() {
     final base = Uri.parse('http://127.0.0.1:${server.port}/releases/');
     final cache = Uri.directory('${dir.path}/cache');
     final download = EngineDownload(cache, base, await _pins(dir, _engine));
-    await expectLater(download.fetch(_asset), throwsA(isA<StateError>()));
+    await expectLater(
+      download.fetch(_asset, _file),
+      throwsA(isA<StateError>()),
+    );
     final left = Directory.fromUri(cache).listSync(recursive: true);
     expect(left.whereType<File>(), isEmpty);
   });
@@ -68,9 +73,9 @@ void main() {
     File('${mirror.path}/$_asset').writeAsBytesSync(_engine);
     final cache = Uri.directory('${dir.path}/cache');
     final good = EngineDownload(cache, mirror.uri, await _pins(dir, _engine));
-    expect(await (await good.fetch(_asset)).readAsBytes(), _engine);
+    expect(await (await good.fetch(_asset, _file)).readAsBytes(), _engine);
     final bad = EngineDownload(cache, mirror.uri, await _pins(dir, [1, 2, 3]));
-    await expectLater(bad.fetch(_asset), throwsA(isA<StateError>()));
+    await expectLater(bad.fetch(_asset, _file), throwsA(isA<StateError>()));
   });
 
   test('an asset without a pin is never fetched', () async {
@@ -80,7 +85,7 @@ void main() {
       await _pins(dir, _engine),
     );
     await expectLater(
-      download.fetch('aviary_c-windows-x64.dll'),
+      download.fetch('aviary_c-windows-x64.dll', 'aviary_c.dll'),
       throwsA(isA<StateError>()),
     );
   });

@@ -69,7 +69,7 @@ final class DesktopEngine {
       pins,
     );
     try {
-      return await download.fetch(target.assetName);
+      return await download.fetch(target.assetName, target.fileName);
     } on IOException catch (e) {
       throw StateError(
         'aviary_dart: could not fetch ${target.assetName} from $base ($e). '

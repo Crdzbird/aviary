@@ -22,8 +22,9 @@ final class EngineDownload {
     'https://github.com/Crdzbird/aviary/releases/download/${pins.releaseTag}/',
   );
 
-  /// The verified local copy of [assetName].
-  Future<File> fetch(String assetName) async {
+  /// The verified local copy of [assetName], stored as [fileName] (the name
+  /// the library keeps in the app bundle).
+  Future<File> fetch(String assetName, String fileName) async {
     final want = pins.of(assetName);
     if (want == null) {
       throw StateError(
@@ -33,7 +34,7 @@ final class EngineDownload {
       );
     }
     final dir = Directory.fromUri(cacheDir.resolve('$want/'));
-    final file = File.fromUri(dir.uri.resolve(assetName));
+    final file = File.fromUri(dir.uri.resolve(fileName));
     if (file.existsSync() && await EnginePins.digest(file) == want) return file;
     await dir.create(recursive: true);
     final part = File('${file.path}.part');
