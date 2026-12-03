@@ -91,6 +91,44 @@ _aviary_cipherbird_fetch("cipherbird_c.h" "${_cb_raw}/bridge/cipherbird_c.h"
 
 set(CIPHERBIRD_C_INCLUDE_DIR "${_cb_dir}" CACHE PATH "cipherbird_c.h of the pinned release" FORCE)
 set(_cb_libs "${_cb_dir}/${_cb_asset}")
+
+# CipherBird's Windows archive is compiled with its export macro on, so its
+# C bridge object, cipherbird_c.o, carries a .drectve section of 357
+# -export: directives, and any DLL that links it would export CipherBird's
+# whole API next to Aviary's. Those directives are the only thing in that
+# section of that member, so a copy of the checked archive with the section
+# removed from that one member is linked instead; code and data are
+# unchanged, and no other member is touched (OpenSSL's x86_64cpuid.obj keeps
+# its -aligncomm directive). scripts/desktop/build_engine.sh checks that the
+# engine exports no cipherbird_ symbol.
+if(_cb_slot STREQUAL "windows-x64-mingw")
+  set(_cb_private "${_cb_dir}/libcipherbird_c-windows-x64-mingw-private.a")
+  set(_cb_work "${_cb_dir}/private-work")
+  if(NOT EXISTS "${_cb_private}")
+    if(NOT CMAKE_AR OR NOT CMAKE_OBJCOPY)
+      message(FATAL_ERROR "aviary: ar and objcopy are needed to link CipherBird's Windows archive")
+    endif()
+    file(REMOVE_RECURSE "${_cb_work}")
+    file(MAKE_DIRECTORY "${_cb_work}")
+    configure_file("${_cb_dir}/${_cb_asset}" "${_cb_work}/lib.a" COPYONLY)
+    execute_process(COMMAND "${CMAKE_AR}" t lib.a WORKING_DIRECTORY "${_cb_work}"
+      OUTPUT_VARIABLE _cb_members RESULT_VARIABLE _cb_rc)
+    string(REGEX MATCHALL "(^|\n)cipherbird_c\.o(\n|$)" _cb_bridge "${_cb_members}")
+    list(LENGTH _cb_bridge _cb_bridges)
+    if(NOT _cb_rc EQUAL 0 OR NOT _cb_bridges EQUAL 1)
+      message(FATAL_ERROR "aviary: ${_cb_asset} does not hold exactly one cipherbird_c.o")
+    endif()
+    execute_process(COMMAND "${CMAKE_AR}" x lib.a cipherbird_c.o
+      COMMAND_ERROR_IS_FATAL ANY WORKING_DIRECTORY "${_cb_work}")
+    execute_process(COMMAND "${CMAKE_OBJCOPY}" --remove-section=.drectve cipherbird_c.o
+      COMMAND_ERROR_IS_FATAL ANY WORKING_DIRECTORY "${_cb_work}")
+    execute_process(COMMAND "${CMAKE_AR}" rs lib.a cipherbird_c.o
+      COMMAND_ERROR_IS_FATAL ANY WORKING_DIRECTORY "${_cb_work}")
+    file(RENAME "${_cb_work}/lib.a" "${_cb_private}")
+    file(REMOVE_RECURSE "${_cb_work}")
+  endif()
+  set(_cb_libs "${_cb_private}")
+endif()
 if(WIN32)
   list(APPEND _cb_libs ws2_32 crypt32 advapi32 user32 bcrypt)
 endif()
