@@ -138,7 +138,8 @@ int main() {
     CHECK(!fetched.empty());                                   // it had to bisect
     for (std::uint64_t h : fetched) CHECK(h > 0 && h < 10);
     // The synced client continues sequentially like any other.
-    CHECK(lc.accept(chain.next(12).header, cp(11).cert).ok && lc.height() == 11);
+    const LightClient::Checkpoint& h11 = chain.next(12);
+    CHECK(lc.accept(h11.header, h11.cert).ok && lc.height() == 11);
   }
 
   std::printf("== bisection fails closed when a needed checkpoint is unavailable ==\n");
