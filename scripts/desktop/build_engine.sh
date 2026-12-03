@@ -21,6 +21,11 @@ TESTS=OFF
 if [[ "${1:-}" == "--tests" ]]; then TESTS=ON; shift; fi
 OUT="${1:?usage: build_engine.sh [--tests] <out-dir>}"
 die() { echo "ERROR: $*" >&2; exit 1; }
+trap 'echo "ERROR: ${BASH_SOURCE[0]} failed at line $LINENO: $BASH_COMMAND" >&2' ERR
+# Counts the names on stdin that start with one of the given prefixes; never
+# fails on zero, unlike grep -c under set -o pipefail.
+count() { awk -v re="^($1)" '$0 ~ re {n++} END {print n + 0}'; }
+LEAKY='cipherbird_|crypto_|sodium_|OQS_|blst_|EVP_'
 
 case "$(uname -s)" in
   Linux) OS=linux ;;
@@ -60,8 +65,9 @@ strip --strip-unneeded "$OUT/$ASSET"
 WANT="$(grep -c '^AVIARY_API' "$ROOT/bridge/aviary_c.h")"
 
 if [[ "$OS" == linux ]]; then
-  HAVE="$(nm -D --defined-only "$OUT/$ASSET" | grep -c ' T aviary_')"
-  LEAK="$(nm -D --defined-only "$OUT/$ASSET" | grep -cE ' T (cipherbird_|crypto_|sodium_|OQS_|blst_|EVP_)' || true)"
+  EXPORTS="$(nm -D --defined-only "$OUT/$ASSET" | awk '$2 == "T" {print $3}')"
+  HAVE="$(echo "$EXPORTS" | count aviary_)"
+  LEAK="$(echo "$EXPORTS" | count "$LEAKY")"
   NEEDED="$(readelf -d "$OUT/$ASSET" | awk '/NEEDED/ {gsub(/[][]/, "", $5); print $5}')"
   EXTRA="$(echo "$NEEDED" | grep -vE '^(libc|libm|libpthread|libdl|librt|ld-linux[a-z0-9_-]*)\.so(\.[0-9]+)*$' || true)"
   [[ -z "$EXTRA" ]] || die "$ASSET needs libraries beyond glibc: $EXTRA"
@@ -69,8 +75,9 @@ if [[ "$OS" == linux ]]; then
   echo "needed: $(echo "$NEEDED" | tr '\n' ' ')"
   echo "newest glibc symbol: $GLIBC"
 else
-  HAVE="$(objdump -p "$OUT/$ASSET" | grep -cE '^\s+\[ *[0-9]+\] aviary_')"
-  LEAK="$(objdump -p "$OUT/$ASSET" | grep -cE '^\s+\[ *[0-9]+\] (cipherbird_|crypto_|sodium_|OQS_|blst_|EVP_)' || true)"
+  EXPORTS="$(objdump -p "$OUT/$ASSET" | sed -n '/\[Ordinal\/Name Pointer\] Table/,/^$/p' | awk '/\[ *[0-9]+\]/ {print $NF}')"
+  HAVE="$(echo "$EXPORTS" | count aviary_)"
+  LEAK="$(echo "$EXPORTS" | count "$LEAKY")"
   DLLS="$(objdump -p "$OUT/$ASSET" | awk '/DLL Name:/ {print $3}')"
   EXTRA="$(echo "$DLLS" | grep -viE '^(kernel32|advapi32|ws2_32|crypt32|user32|bcrypt|ntdll|api-ms-win-[a-z0-9-]+)\.dll$' || true)"
   [[ -z "$EXTRA" ]] || die "$ASSET needs DLLs beyond Windows itself: $EXTRA"
