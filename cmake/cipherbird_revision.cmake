@@ -1,5 +1,7 @@
 # Says which CipherBird checkout this build compiles and links against, and
 # whether its prebuilt cipherbird_c predates that checkout's last commit.
+# With AVIARY_CIPHERBIRD_RELEASE the revision is the pinned release tag and
+# there is no checkout to compare against.
 #
 # Sets AVIARY_CIPHERBIRD_REVISION (git describe of CIPHERBIRD_ROOT, "unknown"
 # outside a git checkout) and writes it, with the library and its build time,
@@ -10,11 +12,13 @@
 option(AVIARY_REQUIRE_FRESH_CIPHERBIRD
   "Fail when the cipherbird_c library is older than its checkout's last commit" OFF)
 
-set(AVIARY_CIPHERBIRD_REVISION "unknown")
+if(NOT AVIARY_CIPHERBIRD_RELEASE)
+  set(AVIARY_CIPHERBIRD_REVISION "unknown")
+endif()
 set(_aviary_cl_commit_time "")
 set(_aviary_cl_commit_date "")
 find_package(Git QUIET)
-if(GIT_EXECUTABLE AND EXISTS "${CIPHERBIRD_ROOT}/.git")
+if(NOT AVIARY_CIPHERBIRD_RELEASE AND GIT_EXECUTABLE AND EXISTS "${CIPHERBIRD_ROOT}/.git")
   execute_process(
     COMMAND "${GIT_EXECUTABLE}" -C "${CIPHERBIRD_ROOT}" describe --tags --always --dirty
     OUTPUT_VARIABLE _aviary_cl_describe

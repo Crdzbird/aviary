@@ -80,6 +80,14 @@ endif()
 set(CIPHERBIRD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cryptolib"
     CACHE PATH "Path to the cipherbird checkout")
 
+# The Linux and Windows engines link CipherBird's released static archive,
+# downloaded and checked against cmake/cipherbird_pin.cmake, instead of a
+# checkout (see cmake/cipherbird_release.cmake).
+option(AVIARY_CIPHERBIRD_RELEASE "Link the pinned CipherBird release archive" OFF)
+if(AVIARY_CIPHERBIRD_RELEASE)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cipherbird_release.cmake")
+endif()
+
 find_path(CIPHERBIRD_C_INCLUDE_DIR
   NAMES cipherbird_c.h
   HINTS "${CIPHERBIRD_ROOT}/bridge"
@@ -183,6 +191,14 @@ add_library(aviary_core STATIC
   src/node/demo_node.cpp)
 target_compile_definitions(aviary_core PRIVATE AVIARY_VERSION_STRING="${PROJECT_VERSION}"
   AVIARY_CIPHERBIRD_REVISION="${AVIARY_CIPHERBIRD_REVISION}")
+# Windows builds use MinGW-w64, the toolchain CipherBird's Windows archive is
+# built with: Winsock for the TCP transport, the CipherBird header without
+# dllimport (the archive is linked in), and Windows 10 APIs (WSAPoll).
+if(WIN32)
+  target_compile_definitions(aviary_core PUBLIC CIPHERBIRD_STATIC _WIN32_WINNT=0x0A00
+    WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_link_libraries(aviary_core PUBLIC ws2_32)
+endif()
 target_include_directories(aviary_core
   PUBLIC  "${CMAKE_CURRENT_SOURCE_DIR}/include"
   PRIVATE "${CIPHERBIRD_C_INCLUDE_DIR}")
@@ -214,8 +230,15 @@ else()
   # linked dependencies) out of the export table. This also lets the linker
   # resolve their relocations locally, which a shared object otherwise refuses
   # for objects that were not built position independent.
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
     target_link_options(aviary_c PRIVATE -Wl,--exclude-libs,ALL)
+  endif()
+  # aviary_c.dll, the name the Dart loader and the build hook expect, with the
+  # GCC runtime, libstdc++ and winpthread linked in so the DLL needs only
+  # system DLLs.
+  if(MINGW)
+    set_target_properties(aviary_c PROPERTIES PREFIX "")
+    target_link_options(aviary_c PRIVATE -static -static-libgcc -static-libstdc++)
   endif()
   if(AVIARY_GC_SECTIONS AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android"))
     target_compile_options(aviary_c PRIVATE -ffunction-sections -fdata-sections)
