@@ -1,0 +1,264 @@
+name: Desktop engines
+
+# Builds, tests and attests the self-contained Linux and Windows engines on
+# their own operating systems, links each against the CipherBird release
+# archive pinned in cmake/cipherbird_pin.cmake (downloaded and checked by
+# SHA-256), and on an aviary_dart-v* tag attaches the engines pinned in
+# bridge/bindings/dart/native/desktop_engines.sha256 to that release.
+# Nothing it builds is committed; see scripts/release/desktop_engines.sh.
+
+on:
+  push:
+    branches: [main]
+    tags: ['aviary_dart-v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      # Ubuntu 22.04 (glibc 2.35) is the oldest system the engine runs on, as
+      # for CipherBird's archive. GCC 12 for C++20; libstdc++ is linked in.
+      - name: Install the toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-12 cmake ninja-build
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+      - name: Build the engine, run the C++ suite and check the exports
+        run: bash scripts/desktop/build_engine.sh --tests "$RUNNER_TEMP/engine"
+      - name: Attest
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/engine/libaviary_c-linux-${{ matrix.arch }}.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/engine/
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      # MinGW-w64 under UCRT64, the toolchain CipherBird's Windows archive is
+      # built with; MSVC cannot link that archive.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Build the engine, run the C++ suite and check the exports
+        run: bash scripts/desktop/build_engine.sh --tests "$RUNNER_TEMP/engine"
+      - name: Attest
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ runner.temp }}/engine/aviary_c-windows-x64.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-windows-x64
+          path: ${{ runner.temp }}/engine/
+          if-no-files-found: error
+
+  # Each engine on its own OS, taken by the build hook's prebuilt path
+  # (checked against its SHA-256): the whole aviary_dart suite, including
+  # the hook's own tests, and the aviary plugin's engine vectors.
+  check:
+    needs: [linux, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            engine: engine-linux-x64
+            asset: libaviary_c-linux-x64.so
+          - runner: ubuntu-22.04-arm
+            engine: engine-linux-arm64
+            asset: libaviary_c-linux-arm64.so
+          - runner: windows-2025
+            engine: engine-windows-x64
+            asset: aviary_c-windows-x64.dll
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.engine }}
+          path: ${{ runner.temp }}/engine
+      - name: Stage the engine for the build hook
+        run: bash scripts/desktop/stage_engine.sh "$RUNNER_TEMP/engine/${{ matrix.asset }}"
+      - uses: subosito/flutter-action@v2
+        if: runner.os != 'Linux' || runner.arch != 'ARM64'
+        with:
+          channel: stable
+      # The Flutter release archives have no Linux arm64 SDK; the stable
+      # branch of the Flutter repository runs on an arm64 host.
+      - name: Flutter stable from git (Linux arm64)
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+      - name: aviary_dart suite through the staged engine
+        working-directory: bridge/bindings/dart
+        run: |
+          dart pub get
+          dart test
+      - name: Engine vectors through the aviary plugin
+        working-directory: bridge/bindings/aviary
+        run: |
+          flutter pub get
+          flutter test test/engine_vectors_test.dart
+
+  # The example app as a user builds it, with nothing prepared by hand:
+  # engine: source builds the engine from this checkout during the app's
+  # build (the path dependency case); engine: download takes the pub.dev
+  # path, fetching the engine from a mirror of release assets and accepting
+  # it only with its pinned SHA-256. Then its tests run on the desktop.
+  example:
+    needs: [linux, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-22.04, platform: linux, engine: source}
+          - {runner: ubuntu-22.04-arm, platform: linux, engine: source}
+          - {runner: windows-2025, platform: windows, engine: source}
+          - {runner: ubuntu-22.04, platform: linux, engine: download, artifact: engine-linux-x64, asset: libaviary_c-linux-x64.so}
+          - {runner: ubuntu-22.04-arm, platform: linux, engine: download, artifact: engine-linux-arm64, asset: libaviary_c-linux-arm64.so}
+          - {runner: windows-2025, platform: windows, engine: download, artifact: engine-windows-x64, asset: aviary_c-windows-x64.dll}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: bridge/bindings/aviary/example
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb g++-12
+      - name: MinGW-w64 for the source build (Windows)
+        if: runner.os == 'Windows' && matrix.engine == 'source'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+      - name: Put MinGW-w64 on PATH for the build hook (Windows)
+        if: runner.os == 'Windows' && matrix.engine == 'source'
+        working-directory: .
+        shell: pwsh
+        run: Add-Content $env:GITHUB_PATH "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
+      - name: GCC 12 for the source build (Linux)
+        if: runner.os == 'Linux' && matrix.engine == 'source'
+        working-directory: .
+        run: |
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 120
+          sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 120
+          sudo update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-12 120
+          sudo update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-12 120
+      - uses: actions/download-artifact@v4
+        if: matrix.engine == 'download'
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ runner.temp }}/engine
+      - name: A release mirror holding the engine, pinned by SHA-256
+        if: matrix.engine == 'download'
+        run: |
+          bash ../../../../scripts/desktop/stage_engine.sh "$RUNNER_TEMP/engine/${{ matrix.asset }}" --mirror "$RUNNER_TEMP/mirror"
+          printf '\nhooks:\n  user_defines:\n    aviary_dart:\n      engine: download\n      engine_mirror: %s\n' \
+            "$(cygpath -m "$RUNNER_TEMP/mirror" 2>/dev/null || echo "$RUNNER_TEMP/mirror")" >> pubspec.yaml
+          tail -6 pubspec.yaml
+      - name: Engine from source (no prebuilt engine staged)
+        if: matrix.engine == 'source'
+        run: printf '\nhooks:\n  user_defines:\n    aviary_dart:\n      engine: source\n' >> pubspec.yaml
+      - uses: subosito/flutter-action@v2
+        if: runner.os != 'Linux' || runner.arch != 'ARM64'
+        with:
+          channel: stable
+      - name: Flutter stable from git (Linux arm64)
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        working-directory: .
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+      - run: flutter pub get
+      - name: flutter build ${{ matrix.platform }}
+        run: flutter build ${{ matrix.platform }} --release
+      - name: The bundle carries the engine
+        run: |
+          find build -type f \( -name libaviary_c.so -o -name aviary_c.dll \) | tee found.txt
+          test -s found.txt
+      - name: Widget tests against the engine
+        run: flutter test test
+      - name: Integration test in the built desktop app (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a flutter test integration_test -d linux
+      - name: Integration test in the built desktop app (Windows)
+        if: runner.os == 'Windows'
+        run: flutter test integration_test -d windows
+
+  # On an aviary_dart-v* tag, attach the engines pinned for this version: the
+  # attested files of the pinned run, refused unless their SHA-256 is the pin.
+  release:
+    if: startsWith(github.ref, 'refs/tags/aviary_dart-v')
+    needs: [check, example]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names this package version
+        run: |
+          version="$(sed -n 's/^version: *//p' bridge/bindings/dart/pubspec.yaml)"
+          test "aviary_dart-v$version" = "$GITHUB_REF_NAME"
+      - name: Stage the pinned engines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/release/desktop_engines.sh stage dist
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "See the aviary_dart changelog." --verify-tag
+          gh release upload "$GITHUB_REF_NAME" --clobber dist/*
