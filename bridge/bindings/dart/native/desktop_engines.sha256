@@ -1,0 +1,3 @@
+# The SHA-256 of each Linux and Windows engine this version accepts, in
+# sha256sum format, written by scripts/release/desktop_engines.sh pin from a
+# green Desktop engines run. Empty until the first engines are pinned.

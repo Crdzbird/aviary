@@ -2,3 +2,8 @@
 # repository wide rules that ignore native libraries do not apply here.
 !native/
 !native/**
+# The Linux and Windows engines are never committed: CI builds and attests
+# them, native/desktop_engines.sha256 pins them, and the build hook stages,
+# builds or downloads them (see the README). Only CI stages them here.
+native/linux-*/
+native/windows-*/
