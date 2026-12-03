@@ -3,16 +3,7 @@
 #include "aviary/armored.hpp"
 #include "aviary/noise_session.hpp"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <chrono>
-#include <csignal>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -21,6 +12,7 @@
 #include <vector>
 
 #include "aviary/wire.hpp"
+#include "net_compat.hpp"
 
 namespace aviary::p2p {
 
@@ -58,7 +50,7 @@ std::int64_t now_ms(Clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
 }
 
-void set_nonblocking(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
+using net::set_nonblocking;
 
 Bytes id_frame(std::uint32_t id) {
   return Bytes{static_cast<std::uint8_t>(id >> 24), static_cast<std::uint8_t>(id >> 16),
@@ -70,16 +62,16 @@ std::uint32_t decode_id(const Bytes& b) {
 }
 
 int make_listener(std::uint16_t port) {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  int fd = net::open_tcp();
   if (fd < 0) return -1;
-  int one = 1;
-  ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  net::set_int_option(fd, SOL_SOCKET, SO_REUSEADDR, 1);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   addr.sin_port = htons(port);
-  if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 || ::listen(fd, 16) < 0) {
-    ::close(fd);
+  if (::bind(net::to_socket(fd), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 ||
+      ::listen(net::to_socket(fd), 16) < 0) {
+    net::close_socket(fd);
     return -1;
   }
   // Non-blocking so the accept-drain loop stops at EAGAIN instead of blocking on
@@ -89,23 +81,22 @@ int make_listener(std::uint16_t port) {
 }
 
 int dial_once(const std::string& host, std::uint16_t port) {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  int fd = net::open_tcp();
   if (fd < 0) return -1;
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
   if (::inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) {
-    ::close(fd);
+    net::close_socket(fd);
     return -1;
   }
   // Blocking connect (instant on loopback: success or ECONNREFUSED), then
   // non-blocking for the reactor.
-  if (::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
-    ::close(fd);
+  if (::connect(net::to_socket(fd), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
+    net::close_socket(fd);
     return -1;
   }
-  int one = 1;
-  ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+  net::set_int_option(fd, IPPROTO_TCP, TCP_NODELAY, 1);
   set_nonblocking(fd);
   return fd;
 }
@@ -192,7 +183,7 @@ SecureConfig secure_config_from_records(TransportTier tier, SecureSession::Ident
 bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
                       const std::vector<PeerAddr>& peers, int deadline_ms, const SecureConfig* secure,
                       const ChaosConfig* chaos) {
-  ::signal(SIGPIPE, SIG_IGN);  // never die because a peer vanished mid-send
+  net::ignore_broken_pipe();
   const Clock::time_point start = Clock::now();
 
   // Reverse allow-list: authenticated signing key -> validator id.
@@ -233,12 +224,12 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
   // Returns false - and drops nothing itself - only on overflow; callers drop.
   auto flush = [&](int fd, Conn& c) -> bool {  // false = fatal socket error
     while (!c.out.empty()) {
-      ssize_t w = ::send(fd, c.out.data(), c.out.size(), 0);
+      net::IoResult w = net::send_some(fd, c.out.data(), c.out.size());
       if (w > 0) {
         c.out.erase(c.out.begin(), c.out.begin() + w);
-      } else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+      } else if (w < 0 && net::would_block()) {
         return true;  // kernel buffer full - POLLOUT will resume this
-      } else if (w < 0 && errno == EINTR) {
+      } else if (w < 0 && net::interrupted()) {
         continue;
       } else {
         return false;
@@ -261,7 +252,7 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
     // remote dialer to come back.
     if (c.dialer && dial_targets.count(c.peer_id))
       redial_at[c.peer_id] = now_ms(start) + kRedialBackoffMs;
-    ::close(fd);
+    net::close_socket(fd);
     conns.erase(it);
   };
 
@@ -400,23 +391,22 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
 
     // Build the poll set: the listener + every live connection (write interest
     // only while output is pending).
-    std::vector<pollfd> pfds;
-    pfds.push_back({listener, POLLIN, 0});
+    std::vector<net::PollFd> pfds;
+    pfds.push_back(net::poll_entry(listener, POLLIN));
     std::vector<int> order;
     for (const auto& [fd, c] : conns) {
-      pfds.push_back({fd, static_cast<short>(POLLIN | (c.out.empty() ? 0 : POLLOUT)), 0});
+      pfds.push_back(net::poll_entry(fd, static_cast<short>(POLLIN | (c.out.empty() ? 0 : POLLOUT))));
       order.push_back(fd);
     }
 
-    int rc = ::poll(pfds.data(), pfds.size(), /*tick=*/20);
-    if (rc < 0 && errno != EINTR) break;
+    int rc = net::poll_sockets(pfds.data(), pfds.size(), 20);
+    if (rc < 0 && !net::interrupted()) break;
 
     // Accept new inbound connections (from lower-id peers, incl. redials).
     if (pfds[0].revents & POLLIN) {
       int cfd;
-      while ((cfd = ::accept(listener, nullptr, nullptr)) >= 0) {
-        int one = 1;
-        ::setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+      while ((cfd = net::accept_socket(listener)) >= 0) {
+        net::set_int_option(cfd, IPPROTO_TCP, TCP_NODELAY, 1);
         set_nonblocking(cfd);
         conns.emplace(cfd, Conn{});  // peer id + readiness learned from hello/handshake
       }
@@ -442,12 +432,12 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
       bool closed = false;
       std::uint8_t tmp[4096];
       for (;;) {
-        ssize_t r = ::recv(fd, tmp, sizeof(tmp), 0);
+        net::IoResult r = net::recv_some(fd, tmp, sizeof(tmp));
         if (r > 0) {
           c.in.insert(c.in.end(), tmp, tmp + r);
-        } else if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        } else if (r < 0 && net::would_block()) {
           break;
-        } else if (r < 0 && errno == EINTR) {
+        } else if (r < 0 && net::interrupted()) {
           continue;
         } else {
           closed = true;  // orderly close or hard error
@@ -666,8 +656,8 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
     }
   }
 
-  for (const auto& [fd, c] : conns) ::close(fd);
-  ::close(listener);
+  for (const auto& [fd, c] : conns) net::close_socket(fd);
+  net::close_socket(listener);
   return node.committed();
 }
 

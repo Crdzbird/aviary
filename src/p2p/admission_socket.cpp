@@ -1,15 +1,12 @@
 #include "aviary/admission_socket.hpp"
 
-#include <poll.h>
-#include <sys/socket.h>
-
-#include <cerrno>
 #include <cstddef>
 #include <optional>
 
 #include "aviary/admission.hpp"
 #include "aviary/crypto.hpp"
 #include "aviary/types.hpp"
+#include "net_compat.hpp"
 
 namespace aviary::p2p {
 
@@ -23,10 +20,10 @@ constexpr std::size_t kMaxAdmissionFrame = 64u * 1024u;
 bool send_all(int fd, const std::uint8_t* p, std::size_t n) {
   std::size_t off = 0;
   while (off < n) {
-    ssize_t w = ::send(fd, p + off, n - off, 0);
+    net::IoResult w = net::send_some(fd, p + off, n - off);
     if (w > 0) {
       off += static_cast<std::size_t>(w);
-    } else if (w < 0 && errno == EINTR) {
+    } else if (w < 0 && net::interrupted()) {
       continue;
     } else {
       return false;
@@ -45,13 +42,13 @@ bool send_frame(int fd, const Bytes& b) {
 bool recv_all(int fd, std::uint8_t* p, std::size_t n, int timeout_ms) {
   std::size_t off = 0;
   while (off < n) {
-    struct pollfd pfd { fd, POLLIN, 0 };
-    int rc = ::poll(&pfd, 1, timeout_ms);
+    net::PollFd pfd = net::poll_entry(fd, POLLIN);
+    int rc = net::poll_sockets(&pfd, 1, timeout_ms);
     if (rc <= 0) return false;  // timeout or poll error
-    ssize_t r = ::recv(fd, p + off, n - off, 0);
+    net::IoResult r = net::recv_some(fd, p + off, n - off);
     if (r > 0) {
       off += static_cast<std::size_t>(r);
-    } else if (r < 0 && errno == EINTR) {
+    } else if (r < 0 && net::interrupted()) {
       continue;
     } else {
       return false;  // peer closed or hard error

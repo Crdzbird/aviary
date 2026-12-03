@@ -4,9 +4,6 @@
 // challenge->present->admit round over a connected socketpair, verifier on one end
 // and prover on the other (one thread each), and confirms the verdict for an
 // honest member, a forged credential, a garbage responder, and a silent peer.
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <chrono>
 #include <string>
 #include <thread>
@@ -17,6 +14,7 @@
 #include "aviary/types.hpp"
 #include "aviary/version.hpp"
 #include "check.hpp"
+#include "socket_pair.hpp"
 
 using namespace aviary;
 
@@ -31,14 +29,13 @@ template <class Prover>
 bool run_exchange(const consensus::CredentialGate& gate, std::uint32_t epoch, std::uint64_t now,
                   Prover prover, int verifier_timeout_ms = 3000) {
   int sv[2];
-  if (::socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return false;
+  if (!test::open_socket_pair(sv)) return false;
   bool admitted = false;
   std::thread vt(
       [&] { admitted = p2p::admit_peer_over_socket(sv[0], gate, epoch, now, verifier_timeout_ms); });
   prover(sv[1]);
   vt.join();
-  ::close(sv[0]);
-  ::close(sv[1]);
+  test::close_socket_pair(sv);
   return admitted;
 }
 }  // namespace
@@ -84,13 +81,13 @@ int main() {
   bool garbage = run_exchange(gate, epoch, now, [&](int fd) {
     // Read the challenge, then reply with junk instead of a presentation.
     std::uint8_t hdr[4];
-    (void)::read(fd, hdr, 4);
+    (void)net::recv_some(fd, hdr, 4);
     std::size_t clen = (std::size_t(hdr[0]) << 24) | (std::size_t(hdr[1]) << 16) |
                        (std::size_t(hdr[2]) << 8) | hdr[3];
     Bytes drain(clen);
-    (void)::read(fd, drain.data(), clen);
+    (void)net::recv_some(fd, drain.data(), clen);
     const std::uint8_t junk[7] = {0, 0, 0, 3, 'x', 'y', 'z'};  // len=3, "xyz"
-    (void)::write(fd, junk, sizeof(junk));
+    (void)net::send_some(fd, junk, sizeof(junk));
   });
   CHECK_MSG(!garbage, "a garbage responder is refused");
 
