@@ -64,15 +64,20 @@ jobs:
           flutter analyze --fatal-infos
           flutter test
 
-  # Flutter on desktop Linux: aviary_lite only, because the aviary package
-  # shares the cipherbird package's engine and cipherbird has no Linux build.
-  # aviary_dart's build hook supplies the self contained Linux engine.
-  aviary_lite_linux:
-    name: aviary_lite on Linux
+  # Flutter on desktop Linux. aviary_dart's build hook supplies the self
+  # contained Linux engine to both plugins; in the aviary package it carries
+  # its own private copy of CipherBird next to whatever the cipherbird package
+  # ships, since the engine exports no cipherbird_* symbols.
+  flutter_linux:
+    name: ${{ matrix.package }} on Linux
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [aviary_lite, aviary]
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: bridge/bindings/aviary_lite
+        working-directory: bridge/bindings/${{ matrix.package }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -86,7 +91,7 @@ jobs:
       - run: flutter analyze --fatal-infos
       - run: flutter test
       - name: Example app tests and a Linux build
-        working-directory: bridge/bindings/aviary_lite/example
+        working-directory: bridge/bindings/${{ matrix.package }}/example
         run: |
           flutter pub get
           flutter test

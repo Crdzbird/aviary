@@ -81,7 +81,7 @@ lite `.so` is 8 to 9 MB per ABI; the full one is about 1 MB.
 | Binding | Native loading |
 |---|---|
 | Flutter `aviary_lite` | ffiPlugin. iOS/macOS: SPM binary target, the static archive is linked into the app and Dart uses `DynamicLibrary.process()`. Android: `DynamicLibrary.open('libaviary_c.so')`. |
-| Flutter `aviary` | ffiPlugin. iOS/macOS: SPM binary target, `AviaryC.framework` and `CipherBird.framework` are both embedded. Android: the loader opens `libcipherbird.so` first, then `libaviary_c.so`. |
+| Flutter `aviary` | ffiPlugin. iOS/macOS: SPM binary target, `AviaryC.framework` and `CipherBird.framework` are both embedded. Android: the loader opens `libcipherbird.so` first, then `libaviary_c.so`. Linux (and Windows once a binary exists): the plugin bundles nothing; `aviary_dart`'s build hook supplies the self contained engine, which carries its own private copy of CipherBird instead of linking the `cipherbird` package's library. |
 | Pure Dart `aviary_dart` | macOS arm64, Linux (and Windows once a binary exists): the build hook `hook/build.dart` declares `native/<os>-<arch>/` as a code asset, the Dart or Flutter build copies it next to the executable (`bundle/lib` for `dart build cli`), and the loader reopens it through `aviary_library_path`. On macOS the hook skips the asset when the app's package graph contains `aviary` or `aviary_lite`, since those plugins already link the engine. The package root lookup through `package_config.json` remains as a fallback. `AVIARY_DYLIB` overrides everything. |
 | Swift (`bridge/bindings/swift`) | SPM package with binary target xcframeworks (AviaryC + CipherBird). CipherBird ships iOS and macOS as two bundles, so run `bash scripts/apple/vendor_cipherbird.sh` once to merge them into the gitignored `Vendor/CipherBird.xcframework`. |
 | Pure Dart `aviary_dart` on the web | `package:aviary_dart/aviary.dart` exports a `dart:js_interop` library instead of the `dart:ffi` one. `Aviary.ensureInitialized()` imports `native/web/aviary.mjs`, which instantiates `aviary.wasm`; Flutter serves both from the package's assets (`assets/packages/aviary_dart/native/web/`). `self.aviaryEngineUrl` on the page or the `AVIARY_WEB_ENGINE` define points elsewhere. |
@@ -98,8 +98,14 @@ Actions workflow `native-linux.yml` does exactly that on `ubuntu-24.04` and
 uploads the libraries as artifacts; the x64 and arm64 libraries from run
 38063524511 are committed under `native/linux-x64` and `native/linux-arm64`.
 The engine links CipherBird's from-source OpenSSL 3.6 because Ubuntu's 3.0
-lacks AES-256-GCM-SIV, which the sealed mempool needs. Windows has no binary yet: CipherBird's dependency build has no Windows
-port, which is the prerequisite.
+lacks AES-256-GCM-SIV, which the sealed mempool needs. Both Flutter plugins
+declare Linux with a CMake file that bundles nothing, so a Flutter Linux app
+gets these same libraries through the hook; the Dart packages workflow
+builds both examples for Linux and checks `bundle/lib/libaviary_c.so`.
+Windows has no binary yet: CipherBird's dependency build has no Windows
+port, which is the prerequisite, and `src/p2p/tcp_transport.cpp` and
+`src/p2p/admission_socket.cpp` need a Winsock port (the rest of the engine
+compiles with mingw-w64 GCC 16).
 
 ## Web
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Linux desktop (x64 and arm64): the plugin declares Linux and an app gets
+  the self contained engine from `aviary_dart`'s build hook, with its own
+  private copy of CipherBird. Windows is declared; its engine does not ship
+  yet.
+
 ## 1.1.1
 
 The bundled AviaryC frameworks and Android libraries are rebuilt from
