@@ -32,7 +32,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 sha256() { if command -v sha256sum > /dev/null 2>&1; then sha256sum; else shasum -a 256; fi < "$1" | cut -d' ' -f1; }
 
 pin() {
-  local run="$1" work entry artifact file copies copy
+  local run="$1" entry artifact file copies copy
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   for artifact in engine-linux-x64 engine-linux-arm64 engine-windows-x64; do
