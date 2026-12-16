@@ -15,6 +15,8 @@
 - No C++ exception can leave a C function; a null handle is an error instead
   of a crash. Buffers that held secrets are wiped when freed. The event log
   keeps the newest 16384 events and counts what it dropped.
+- Moves to koffi 3, which installs only the binary of the current platform:
+  `node_modules` drops from about 28 MB to 3.4 MB.
 
 ## 1.1.1
 

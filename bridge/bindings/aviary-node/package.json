@@ -13,13 +13,13 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node test/preload.test.js"
+    "test": "node --test test/"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
-    "koffi": "^2.9.0"
+    "koffi": "^3.5.0"
   },
   "license": "MIT",
   "repository": {
