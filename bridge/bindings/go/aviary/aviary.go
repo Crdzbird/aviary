@@ -39,11 +39,6 @@ func doInit() error {
 	if C.aviary_init() != 0 {
 		return errors.New("aviary: init failed")
 	}
-	// Also initialize cipherbird's Go binding so its crypto API is ready for
-	// callers that use it alongside the ledger.
-	if err := cryptoInit(); err != nil {
-		return err
-	}
 	initialized.Store(true)
 	return nil
 }

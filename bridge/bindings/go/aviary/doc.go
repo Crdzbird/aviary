@@ -14,8 +14,8 @@
 //
 // # Requirements
 //
-// This package uses cgo and links against libaviary_c, which in turn links
-// cipherbird's C ABI (libcipherbird_c) - provided by the depended-on cipherbird Go
-// module. CGO_ENABLED=1 is required. Build the native libraries once and make
-// them discoverable at link and run time (see cgo_local.go / cgo_pkgconfig.go).
+// This package uses cgo and links against libaviary_c, which carries its crypto
+// engine (CipherBird) inside. CGO_ENABLED=1 is required. Build the library once
+// and make it discoverable at link and run time (see cgo_local.go /
+// cgo_pkgconfig.go).
 package aviary

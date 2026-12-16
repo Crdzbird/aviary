@@ -2,11 +2,11 @@ package aviary_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
 	"testing"
 
-	"github.com/Crdzbird/CipherBird/bridge/bindings/go/cipherbird"
 	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
 )
 
@@ -61,21 +61,16 @@ func TestLedgerFlowAndProof(t *testing.T) {
 	}
 }
 
-// Cross-binding determinism: aviary's BLAKE3 (via C++ core) equals
-// cipherbird's BLAKE3 (via its Go binding) - both link the same backend.
-func TestHashMatchesCipherBird(t *testing.T) {
-	msg := []byte("aviary")
-	viaCore, err := bc.Hash(msg)
+// The engine hash is BLAKE3: the empty input matches the digest published with
+// the reference test vectors.
+func TestHashMatchesBlake3Reference(t *testing.T) {
+	const want = "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+	got, err := bc.Hash(nil)
 	if err != nil {
 		t.Fatalf("bc.Hash: %v", err)
 	}
-	viaCrypto, err := cipherbird.Blake3(msg, 32)
-	if err != nil {
-		t.Fatalf("cipherbird.Blake3: %v", err)
-	}
-	if !bytes.Equal(viaCore, viaCrypto) {
-		t.Fatalf("BLAKE3 mismatch:\n core=%s\n cl=%s",
-			hex.EncodeToString(viaCore), hex.EncodeToString(viaCrypto))
+	if hex.EncodeToString(got) != want {
+		t.Fatalf("BLAKE3 of nothing is %x, want %s", got, want)
 	}
 }
 
@@ -431,7 +426,7 @@ func TestThresholdAccount(t *testing.T) {
 	if len(sig) != 64 {
 		t.Fatalf("aggregate is %d bytes, want a 64-byte Ed25519 signature", len(sig))
 	}
-	if !cipherbird.Ed25519Verify(msg, sig, groupPK) {
+	if !ed25519.Verify(groupPK, msg, sig) {
 		t.Fatal("the aggregate is not a valid Ed25519 signature under the group key")
 	}
 
@@ -454,7 +449,7 @@ func TestThresholdAccount(t *testing.T) {
 	defer solo.Free()
 	sSolo, _ := solo.Sign(cards[1], nSolo)
 	soloSig, err := solo.Aggregate([]uint16{cards[1].Index()}, [][]byte{sSolo})
-	if err == nil && cipherbird.Ed25519Verify(msg, soloSig, groupPK) {
+	if err == nil && ed25519.Verify(groupPK, msg, soloSig) {
 		t.Fatal("a single share produced a valid group signature")
 	}
 
