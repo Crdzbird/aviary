@@ -62,7 +62,7 @@ local.properties
 **/xcuserdata/
 .DS_Store
 
-# merged CipherBird xcframework for the Swift binding (scripts/apple/vendor_cipherbird.sh)
+# the Swift package's local engine (scripts/apple/build_engine.sh)
 bridge/bindings/swift/Vendor/
 
 # release assets built by scripts/*/package_*.sh and build_jar.sh

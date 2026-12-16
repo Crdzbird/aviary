@@ -40,9 +40,8 @@ engine.
 The same engine backs the Go, Node.js, JVM and Swift bindings, and every
 binding computes byte identical state.
 
-Flutter apps should depend on `aviary` (shares the engine with the
-`cipherbird` package) or `aviary_lite` (self contained) instead; both
-re-export this API.
+Flutter apps should depend on `aviary` or `aviary_lite` instead; both bundle
+the engine for mobile and re-export this API.
 
 ## Install
 

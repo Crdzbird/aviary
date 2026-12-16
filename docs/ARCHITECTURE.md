@@ -117,7 +117,8 @@ thin and the engine stays deterministic everywhere.
 ## 3. Cryptographic foundation (delegated to cipherbird)
 
 We **do not implement crypto.** The C++ core links cipherbird's **prebuilt C ABI**
-(`cipherbird_c` - link `libcipherbird_c` + include `bridge/cipherbird_c.h`). A thin
+(the static archive of the release pinned in `cmake/cipherbird_pin.cmake`, and
+its `cipherbird_c.h`). A thin
 internal layer (`aviary::crypto`) wraps those C functions in
 domain-separated, intent-named C++ operations (`hash_leaf`, `hash_node`,
 `hash_header`, `sign_tx`, `verify_tx`, `aggregate_votes`...) returning real C++ types.

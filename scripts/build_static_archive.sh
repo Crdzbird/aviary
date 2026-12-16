@@ -1,49 +1,28 @@
 #!/usr/bin/env bash
-# Build a single STATIC archive: build/static/libaviary_c.a
-#
-# It merges aviary's core + C-ABI bridge objects into ONE .a. A consumer
-# linking it (e.g. the Go binding with `-tags aviary_static`) gets a
-# fully self-contained binary - no libaviary_c.dylib/.so to ship or locate
-# at run time. aviary's cipherbird_* symbols stay UNDEFINED here; they are
-# satisfied by cipherbird's own static archive (the cipherbird Go binding built
-# with `-tags cipherbird_static`):
-#
-#   ( cd ../cryptolib && scripts/build_static_archive.sh )
-#   scripts/build_static_archive.sh
-#   ( cd bridge/bindings/go && go build -tags "aviary_static cipherbird_static" ./... )
-#
+# Build one static archive, build/static/libaviary_c.a: the aviary core, its C
+# ABI and the pinned CipherBird release archive. A program that links it, such
+# as a Go binary built with `-tags aviary_static`, needs no shared library of
+# ours at run time.
 # Usage: scripts/build_static_archive.sh [out_dir]   (macOS/Linux host)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 OUT="${1:-build/static}"
-CIPHERBIRD_ROOT="${CIPHERBIRD_ROOT:-$ROOT/../cryptolib}"
 mkdir -p "$OUT"
-
-# Build aviary_c as a STATIC archive (no cipherbird linked - symbols stay
-# undefined, resolved later by cipherbird's static archive).
-cmake -S . -B build-static -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DAVIARY_STATIC=ON \
-  -DCIPHERBIRD_ROOT="$CIPHERBIRD_ROOT" \
-  -DCIPHERBIRD_C_INCLUDE_DIR="$CIPHERBIRD_ROOT/bridge" >/dev/null
+cmake -S . -B build-static -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DAVIARY_STATIC=ON -DAVIARY_CIPHERBIRD_RELEASE=ON >/dev/null
 cmake --build build-static --target aviary_c >/dev/null
+PARTS=(build-static/libaviary_core.a build-static/libaviary_c.a
+  "$(sed -n 's/^library //p' build-static/cipherbird_revision.txt)")
+for part in "${PARTS[@]}"; do [[ -f "$part" ]] || { echo "missing $part"; exit 1; }; done
 
-CORE="build-static/libaviary_core.a"
-CABI="build-static/libaviary_c.a"
-[[ -f "$CORE" && -f "$CABI" ]] || { echo "missing static archives in build-static/"; exit 1; }
-
+rm -f "$OUT/libaviary_c.a"
 if [[ "$(uname -s)" == "Darwin" ]]; then
-  libtool -static -o "$OUT/libaviary_c.a" "$CORE" "$CABI"
+  libtool -static -no_warning_for_no_symbols -o "$OUT/libaviary_c.a" "${PARTS[@]}"
 else
-  # GNU ar: concatenate members via a MRI script.
-  rm -f "$OUT/libaviary_c.a"
-  ar -M <<EOF
-create $OUT/libaviary_c.a
-addlib $CORE
-addlib $CABI
-save
-end
-EOF
+  { echo "create $OUT/libaviary_c.a"
+    printf 'addlib %s\n' "${PARTS[@]}"
+    echo save
+    echo end; } | ar -M
 fi
 echo "built $OUT/libaviary_c.a ($(du -h "$OUT/libaviary_c.a" | awk '{print $1}'))"

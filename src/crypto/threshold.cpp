@@ -3,24 +3,17 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
-#include "cipherbird_c.h"
+#include "aviary/secret.hpp"
+#include "cipherbird_call.hpp"
 
 namespace aviary::custody {
 
 namespace {
 codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 
-Bytes take(CryptoBufferResult r, const char* op) {
-  if (r.buf.data == nullptr) {
-    std::string msg = r.error ? r.error : std::string(op) + " failed";
-    if (r.error) cipherbird_str_free(r.error);
-    throw std::runtime_error("threshold: " + msg);
-  }
-  Bytes out(r.buf.data, r.buf.data + r.buf.len);
-  cipherbird_buffer_free(&r.buf);
-  return out;
-}
+namespace engine = crypto::engine;
 
 Bytes copy_buf(const CryptoBuffer& b) { return Bytes(b.data, b.data + b.len); }
 
@@ -80,13 +73,11 @@ ShareCard ShareCard::decode(codec::ByteView bytes) {
 // changes the derived AAD and the open fails closed; a successful open is then
 // cross-checked against the card inside.
 Bytes ShareCard::seal(std::string_view passphrase, std::uint64_t ops, std::size_t mem) const {
-  const Bytes plain = encode();
+  Bytes plain = encode();
+  const WipeGuard wipe_plain(plain);
   const std::string aad = share_aad(group_public_key, index);
-  const std::string p(passphrase);
-  const Bytes sealed = take(
-      cipherbird_molecular_seal(plain.data(), plain.size(), p.c_str(),
-                               reinterpret_cast<const std::uint8_t*>(aad.data()), aad.size(), ops, mem),
-      "share seal");
+  const SecretText p(passphrase);
+  const Bytes sealed = engine::bytes("threshold: share seal", cipherbird_molecular_seal, plain.data(), plain.size(), p.c_str(), reinterpret_cast<const std::uint8_t*>(aad.data()), aad.size(), ops, mem);
   codec::CodecWriter w;
   w.write_u16(index);
   w.write_fixed_bytes(view(group_public_key), 32);
@@ -102,11 +93,9 @@ ShareCard ShareCard::unseal(codec::ByteView envelope, std::string_view passphras
   r.assert_fully_consumed();
 
   const std::string aad = share_aad(group_pk, index);
-  const std::string p(passphrase);
-  const Bytes plain = take(cipherbird_molecular_open(inner.data(), inner.size(), p.c_str(),
-                                                    reinterpret_cast<const std::uint8_t*>(aad.data()),
-                                                    aad.size()),
-                           "share unseal");
+  const SecretText p(passphrase);
+  Bytes plain = engine::bytes("threshold: share unseal", cipherbird_molecular_open, inner.data(), inner.size(), p.c_str(), reinterpret_cast<const std::uint8_t*>(aad.data()), aad.size());
+  const WipeGuard wipe_plain(plain);
   ShareCard c = decode(view(plain));
   if (c.index != index || c.group_public_key != group_pk) {
     throw std::runtime_error("threshold: share envelope binding mismatch");
@@ -117,34 +106,29 @@ ShareCard ShareCard::unseal(codec::ByteView envelope, std::string_view passphras
 // -- ThresholdAccount --------------------------------------------------------
 
 std::vector<ShareCard> ThresholdAccount::create(std::uint16_t n, std::uint16_t t) {
-  CryptoFrostKeyGen kg = cipherbird_frost_keygen(n, t);
-  if (kg.error != nullptr || kg.group_public_key.data == nullptr) {
-    std::string msg = kg.error ? kg.error : "frost keygen failed";
-    cipherbird_frost_keygen_free(&kg);
-    throw std::runtime_error("threshold: " + msg);
-  }
+  engine::Owned<CryptoFrostKeyGen, cipherbird_frost_keygen_free> kg;
+  engine::check(cipherbird_frost_keygen(n, t, kg.out()), "threshold: frost keygen");
 
-  const Bytes gpk = copy_buf(kg.group_public_key);
+  const Bytes gpk = copy_buf(kg->group_public_key);
   std::vector<Bytes> pub_shares;
-  pub_shares.reserve(kg.count);
-  for (std::size_t i = 0; i < kg.count; ++i) {
-    pub_shares.emplace_back(kg.public_shares.data + i * 32, kg.public_shares.data + (i + 1) * 32);
+  pub_shares.reserve(kg->count);
+  for (std::size_t i = 0; i < kg->count; ++i) {
+    pub_shares.emplace_back(kg->public_shares.data + i * 32, kg->public_shares.data + (i + 1) * 32);
   }
 
   std::vector<ShareCard> cards;
-  cards.reserve(kg.count);
-  for (std::size_t i = 0; i < kg.count; ++i) {
+  cards.reserve(kg->count);
+  for (std::size_t i = 0; i < kg->count; ++i) {
     ShareCard c;
     c.index = static_cast<std::uint16_t>(i + 1);  // identifier k+1 per the ABI
     c.threshold = t;
     c.total = n;
     c.group_public_key = gpk;
-    c.secret_share.assign(kg.secret_shares.data + i * 32, kg.secret_shares.data + (i + 1) * 32);
+    c.secret_share.assign(kg->secret_shares.data + i * 32, kg->secret_shares.data + (i + 1) * 32);
     c.public_share = pub_shares[i];
     c.all_public_shares = pub_shares;
     cards.push_back(std::move(c));
   }
-  cipherbird_frost_keygen_free(&kg);  // zeroises the dealer's secret material
   return cards;
 }
 
@@ -152,17 +136,12 @@ std::vector<ShareCard> ThresholdAccount::create(std::uint16_t n, std::uint16_t t
 
 std::pair<SigningCeremony::Nonces, SigningCeremony::Commitment> SigningCeremony::commit(
     const ShareCard& share) {
-  CryptoFrostCommit c = cipherbird_frost_commit(share.secret_share.data(), share.secret_share.size(),
-                                               share.index);
-  if (c.error != nullptr || c.hiding_nonce.data == nullptr) {
-    std::string msg = c.error ? c.error : "frost commit failed";
-    cipherbird_frost_commit_free(&c);
-    throw std::runtime_error("threshold: " + msg);
-  }
-  Nonces n{copy_buf(c.hiding_nonce), copy_buf(c.binding_nonce)};
-  Commitment cm{share.index, copy_buf(c.hiding_commit), copy_buf(c.binding_commit)};
-  cipherbird_frost_commit_free(&c);  // zeroises the native nonce copies
-  return {std::move(n), std::move(cm)};
+  engine::Owned<CryptoFrostCommit, cipherbird_frost_commit_free> c;
+  engine::check(cipherbird_frost_commit(share.secret_share.data(), share.secret_share.size(), share.index, c.out()),
+                "threshold: frost commit");
+  Nonces nonces{copy_buf(c->hiding_nonce), copy_buf(c->binding_nonce)};
+  Commitment commitment{share.index, copy_buf(c->hiding_commit), copy_buf(c->binding_commit)};
+  return {std::move(nonces), std::move(commitment)};
 }
 
 SigningCeremony::SigningCeremony(Bytes group_public_key, Bytes message,
@@ -188,11 +167,7 @@ SigningCeremony::SigningCeremony(Bytes group_public_key, Bytes message,
 }
 
 Bytes SigningCeremony::sign(const ShareCard& share, const Nonces& nonces) const {
-  return take(cipherbird_frost_sign(share.index, share.secret_share.data(), share.secret_share.size(),
-                                   gpk_.data(), gpk_.size(), nonces.hiding.data(), nonces.hiding.size(),
-                                   nonces.binding.data(), nonces.binding.size(), msg_.data(), msg_.size(),
-                                   ids_.data(), hiding_flat_.data(), binding_flat_.data(), ids_.size()),
-              "frost sign");
+  return engine::bytes("threshold: frost sign", cipherbird_frost_sign, share.index, share.secret_share.data(), share.secret_share.size(), gpk_.data(), gpk_.size(), nonces.hiding.data(), nonces.hiding.size(), nonces.binding.data(), nonces.binding.size(), msg_.data(), msg_.size(), ids_.data(), hiding_flat_.data(), binding_flat_.data(), ids_.size());
 }
 
 bool SigningCeremony::verify_share(std::uint16_t id, const Bytes& public_share,
@@ -201,11 +176,12 @@ bool SigningCeremony::verify_share(std::uint16_t id, const Bytes& public_share,
   auto it = std::find_if(roster_.begin(), roster_.end(),
                          [&](const Commitment& c) { return c.id == id; });
   if (it == roster_.end()) return false;
-  return cipherbird_frost_verify_share(id, public_share.data(), public_share.size(), sig_share.data(),
+  return engine::verified(cipherbird_frost_verify_share(id, public_share.data(), public_share.size(), sig_share.data(),
                                       sig_share.size(), it->hiding.data(), it->hiding.size(),
                                       it->binding.data(), it->binding.size(), gpk_.data(), gpk_.size(),
                                       msg_.data(), msg_.size(), ids_.data(), hiding_flat_.data(),
-                                      binding_flat_.data(), ids_.size()) == 1;
+                                      binding_flat_.data(), ids_.size()),
+                          "threshold: verify share");
 }
 
 Bytes SigningCeremony::aggregate(const std::vector<Bytes>& sig_shares) const {
@@ -218,10 +194,7 @@ Bytes SigningCeremony::aggregate(const std::vector<Bytes>& sig_shares) const {
     if (s.size() != 32) throw std::runtime_error("threshold: malformed signature share");
     flat.insert(flat.end(), s.begin(), s.end());
   }
-  return take(cipherbird_frost_aggregate(gpk_.data(), gpk_.size(), msg_.data(), msg_.size(), ids_.data(),
-                                        hiding_flat_.data(), binding_flat_.data(), ids_.size(),
-                                        flat.data()),
-              "frost aggregate");
+  return engine::bytes("threshold: frost aggregate", cipherbird_frost_aggregate, gpk_.data(), gpk_.size(), msg_.data(), msg_.size(), ids_.data(), hiding_flat_.data(), binding_flat_.data(), ids_.size(), flat.data());
 }
 
 }  // namespace aviary::custody

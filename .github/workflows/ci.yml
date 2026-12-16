@@ -9,31 +9,12 @@ jobs:
   build-and-test:
     runs-on: macos-latest
     steps:
-      - name: Checkout aviary
-        uses: actions/checkout@v4
-        with:
-          path: aviary
+      - uses: actions/checkout@v4
 
-      # CipherBird is what aviary links against; CIPHERBIRD_REPO
-      # can point at a fork. This builds its C ABI. It sits next to aviary as
-      # cryptolib/, the sibling checkout go.work names.
-      - name: Checkout cipherbird
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.CIPHERBIRD_REPO || 'Crdzbird/CipherBird' }}
-          path: cryptolib
-
+      # CipherBird is the release archive pinned in cmake/cipherbird_pin.cmake;
+      # CMake downloads it and checks its SHA-256.
       - name: Install native deps
-        run: brew install cmake ninja libsodium liboqs blake3 openssl@3 secp256k1 go
-
-      # blst is not a Homebrew formula; CipherBird's own CI builds it the same way.
-      - name: Build blst from source
-        run: |
-          git clone --depth 1 https://github.com/supranational/blst.git /tmp/blst
-          (cd /tmp/blst && ./build.sh)
-          sudo cp /tmp/blst/libblst.a /opt/homebrew/lib/
-          sudo mkdir -p /opt/homebrew/include/blst
-          sudo cp /tmp/blst/bindings/blst.h /tmp/blst/bindings/blst_aux.h /opt/homebrew/include/blst/
+        run: brew install cmake ninja go
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -48,14 +29,5 @@ jobs:
           distribution: temurin
           java-version: '23'
 
-      - name: Build cipherbird C ABI
-        working-directory: cryptolib
-        run: |
-          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/release --target cipherbird_c
-
       - name: Run aviary CI
-        working-directory: aviary
-        env:
-          CIPHERBIRD_ROOT: ${{ github.workspace }}/cryptolib
         run: bash scripts/ci.sh

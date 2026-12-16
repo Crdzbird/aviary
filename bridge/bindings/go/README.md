@@ -37,50 +37,31 @@ preload:
 | `bc.Init() error` | yes (once) | Optional; runs init synchronously and surfaces any error. |
 | `bc.Initialized() bool` | - | `true` once the backend is ready. |
 
-`aviary_init` -> `cipherbird_init`, which is idempotent; init runs exactly
+`aviary_init` is idempotent; init runs exactly
 once (`sync.Once`), concurrency-safe.
 
-## Crypto backend: cipherbird (depended on, not bundled)
+## Crypto backend
 
-Aviary's crypto backend is **cipherbird**, whose Go binding is a dependency
-of this module - so the full crypto surface (hashing, AEAD, Ed25519/X25519,
-post-quantum ML-KEM/ML-DSA, BLS, vaults, keyring, EVM/Bitcoin primitives) is
-available alongside the ledger, from one `go get`:
-
-```go
-import (
-    bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
-    "github.com/Crdzbird/CipherBird/bridge/bindings/go/cipherbird"
-)
-
-digest, _ := cipherbird.Blake3(doc, 32)      // off-chain crypto
-kp := cipherbird.Ed25519Keygen()
-node := bc.NewNode(1)                         // on-chain ledger
-```
-
-`aviary_c` links `cipherbird_c` (CipherBird); importing its Go package provides
-that library (the Go analog of the `aviary` Flutter package depending on
-`cipherbird`). `bc.CryptoBackendVersion()` reports the linked backend
-version (`3.0.0`), proving the link end to end.
+The CipherBird engine is linked into `libaviary_c`, so this module has no
+dependencies. `bc.CryptoBackendVersion()` reports the release it carries. A
+program that also wants CipherBird's own Go API adds
+`github.com/Crdzbird/CipherBird/bridge/bindings/go/v2` to its `go.mod`; the two
+run side by side.
 
 ## Building & linking
 
-Requires `CGO_ENABLED=1` and the prebuilt native libraries.
+Requires `CGO_ENABLED=1` and the native library.
 
 - **Local (default)** - `cgo_local.go` links `libaviary_c` from the repo
-  `build/` dir and bakes an rpath to it; cipherbird's own Go binding bakes the
-  rpath to its `build/release`. So in-repo binaries run with no environment
-  setup - just check out `cipherbird` next to `aviary`.
-- **Static (`-tags "aviary_static cipherbird_static"`)** - the "just works
-  everywhere" option: links the merged `build/static/libaviary_c.a` plus
-  cipherbird's static archive. The binary has **no `libaviary_c` /
-  `libcipherbird_c` shared-library dependency** - nothing to ship, no rpath, no
-  `DYLD_LIBRARY_PATH`/`LD_LIBRARY_PATH`. Build the archives once:
+  `build/` dir and bakes an rpath to it, so in-repo binaries run with no
+  environment setup after `cmake -S . -B build && cmake --build build`.
+- **Static (`-tags aviary_static`)** - links `build/static/libaviary_c.a`, which
+  holds the engine and its crypto. The binary needs no library of ours at run
+  time:
 
   ```bash
-  ( cd ../cryptolib && scripts/build_static_archive.sh )   # cipherbird archive
-  scripts/build_static_archive.sh                          # aviary archive
-  ( cd bridge/bindings/go && go build -tags "aviary_static cipherbird_static" ./... )
+  scripts/build_static_archive.sh
+  ( cd bridge/bindings/go && go build -tags aviary_static ./... )
   ```
 - **Installed (`-tags aviary_pkgconfig`)** - resolves flags from a
   `aviary_c.pc` on `PKG_CONFIG_PATH` (template: `aviary_c.pc.in`).
@@ -88,7 +69,7 @@ Requires `CGO_ENABLED=1` and the prebuilt native libraries.
 
 ```bash
 go test ./aviary/      # unit tests + cross-binding determinism
-go run  ./example            # ledger + cipherbird crypto together
+go run  ./example            # ledger, proofs, events and interop
 go run  ./cmd/demo           # cross-language golden-vector determinism check
 ```
 
@@ -163,18 +144,15 @@ go run  ./cmd/demo           # cross-language golden-vector determinism check
 go get github.com/Crdzbird/aviary/bridge/bindings/go@v1.0.0
 ```
 
-The module depends on CipherBird's Go module (`github.com/Crdzbird/CipherBird/
-bridge/bindings/go`) at a pinned pseudo version. Both bindings are cgo
-wrappers over C libraries, so a fetched copy needs those libraries available
-through pkg-config: install `libaviary_c` and `libcipherbird_c` with their
-`.pc` files (`bridge/bindings/go/aviary/aviary_c.pc.in` is the template) and
-build with
+The binding is a cgo wrapper over a C library, so a fetched copy needs that
+library available through pkg-config: install `libaviary_c` with its `.pc` file
+(`bridge/bindings/go/aviary/aviary_c.pc.in` is the template) and build with
 
 ```bash
-go build -tags aviary_pkgconfig,cipherbird_pkgconfig ./...
+go build -tags aviary_pkgconfig ./...
 ```
 
-Inside this repository the root `go.work` puts the binding, the example
-servers and the sibling CipherBird checkout in one workspace, so plain
+Inside this repository the root `go.work` puts the binding and the example
+servers in one workspace, so plain
 `go build` and `go test` link the development build in `build/` without any
 tags.

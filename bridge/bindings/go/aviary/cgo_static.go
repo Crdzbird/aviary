@@ -4,22 +4,19 @@ package aviary
 
 // Fully-static linking, selected with `-tags aviary_static`.
 //
-// Links the merged archive build/static/libaviary_c.a (aviary core
-// + C ABI). aviary's cipherbird_* symbols are satisfied by cipherbird's own
-// static archive, so build with BOTH tags (cipherbird also links statically):
+// Links the merged archive build/static/libaviary_c.a, which holds the aviary
+// core, its C ABI and CipherBird:
 //
-//	scripts/build_static_archive.sh                       # aviary archive
-//	( cd ../cryptolib && scripts/build_static_archive.sh ) # cipherbird archive
-//	go build -tags "aviary_static cipherbird_static" ./...
+//	scripts/build_static_archive.sh
+//	go build -tags aviary_static ./...
 //
-// The resulting binary has NO dependency on libaviary_c / libcipherbird_c
-// shared libraries - nothing to ship alongside it, no rpath, no
-// DYLD_LIBRARY_PATH/LD_LIBRARY_PATH. Only the C++ runtime (-lc++ / -lstdc++) is
-// resolved dynamically (present on every macOS and Linux system).
+// The resulting binary needs no libaviary_c at run time: nothing to ship
+// alongside it, no rpath, no DYLD_LIBRARY_PATH/LD_LIBRARY_PATH. Only the C++
+// runtime and the system libraries are resolved dynamically.
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../../
-#cgo darwin LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -lc++
+#cgo darwin LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -framework Security -framework CoreFoundation -lc++
 #cgo linux  LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -lstdc++ -lm
 */
 import "C"

@@ -5,16 +5,18 @@
 # certificate checks). Output: bridge/bindings/dart/native/web/aviary.mjs and
 # aviary.wasm, an ES module whose default export instantiates the engine.
 #
-# Prereq: the wasm32 dependencies of the CipherBird checkout, built once there
-# with scripts/web/build_all.sh (third_party/web/wasm32). CipherBird's C ABI is
-# compiled here from that checkout's source, so the module bundles the
-# checkout's current revision; the script ends by naming it.
+# CipherBird's C ABI is compiled here from the pinned commit, with the wasm32
+# libraries scripts/cipherbird/build_archives.sh builds there (override the
+# checkout with CIPHERBIRD_ROOT). Needs the Emscripten version CipherBird pins.
 # Usage: bash scripts/web/build_wasm.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-CIPHERBIRD_ROOT="${CIPHERBIRD_ROOT:-$ROOT/../cryptolib}"
-PREFIX="$CIPHERBIRD_ROOT/third_party/web/wasm32"
 command -v emcc >/dev/null || { echo "emcc not found; install Emscripten"; exit 1; }
+CIPHERBIRD_ROOT="$(bash "$ROOT/scripts/cipherbird/build_archives.sh" web)"
+PREFIX="$CIPHERBIRD_ROOT/third_party/web/wasm32"
+source "$CIPHERBIRD_ROOT/scripts/lib/toolchain_pins.sh"
+source "$CIPHERBIRD_ROOT/scripts/lib/bridge.sh"
+require_emscripten_version
 DEPS=(libsodium libblake3 liboqs libcrypto libblst libsecp256k1)
 for dep in "${DEPS[@]}"; do
   [[ -f "$PREFIX/lib/$dep.a" ]] || { echo "missing $PREFIX/lib/$dep.a; run scripts/web/build_all.sh in the CipherBird checkout"; exit 1; }
@@ -24,8 +26,6 @@ for dep in "${DEPS[@]}"; do LIBS+=("$PREFIX/lib/$dep.a"); done
 BUILD="$ROOT/build-web"
 OUT="$ROOT/bridge/bindings/dart/native/web"
 FLAGS="-O3 -fwasm-exceptions -msimd128"
-# The same feature set as CipherBird's own web engine (its scripts/web/build_engine.sh).
-CIPHERBIRD_DEFS="-DCIPHERBIRD_BUILD_SHARED -DCIPHERBIRD_HAS_BLAKE3=1 -DCIPHERBIRD_HAS_PQ=1 -DCIPHERBIRD_HAS_SODIUM_CRYPTO=1 -DCIPHERBIRD_HAS_STEGO=1 -DCIPHERBIRD_HAS_MEDIA_ENTROPY=1 -DCIPHERBIRD_HAS_NATIVE_COMBINERS=1 -DCIPHERBIRD_HAS_BLS=1 -DCIPHERBIRD_HAS_OPENSSL=1 -DCIPHERBIRD_HAS_SECP256K1=1"
 EXPORTS=(malloc free aviary_init aviary_version aviary_crypto_backend_version
   aviary_buffer_free aviary_str_free aviary_hash aviary_web_txid
   aviary_web_header_hash aviary_verify_state_proof aviary_verify_tx_inclusion
@@ -42,11 +42,11 @@ emcmake cmake -S "$ROOT" -B "$BUILD" -G Ninja \
   -DCIPHERBIRD_C_INCLUDE_DIR="$CIPHERBIRD_ROOT/bridge" \
   -DCMAKE_CXX_FLAGS="$FLAGS" >/dev/null
 cmake --build "$BUILD" --target aviary_c >/dev/null
-em++ -std=c++20 $FLAGS $CIPHERBIRD_DEFS -I "$CIPHERBIRD_ROOT/include" -I "$PREFIX/include" \
-  -c "$CIPHERBIRD_ROOT/bridge/cipherbird_c.cpp" -o "$BUILD/cipherbird_c.o"
+compile_bridge "$BUILD/cipherbird" em++ -std=c++20 $FLAGS -DCIPHERBIRD_BUILD_SHARED $FEATURE_DEFS \
+  -I "$CIPHERBIRD_ROOT/include" -I "$PREFIX/include"
 em++ -std=c++20 $FLAGS -I "$ROOT/bridge" -c "$ROOT/bridge/web/aviary_web.cpp" -o "$BUILD/aviary_web.o"
 mkdir -p "$OUT"
-em++ $FLAGS "$BUILD/aviary_web.o" "$BUILD/libaviary_c.a" "$BUILD/libaviary_core.a" "$BUILD/cipherbird_c.o" \
+em++ $FLAGS "$BUILD/aviary_web.o" "$BUILD/libaviary_c.a" "$BUILD/libaviary_core.a" "${BRIDGE_OBJECTS[@]}" \
   "${LIBS[@]}" \
   --no-entry \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createAviary \
@@ -56,4 +56,4 @@ em++ $FLAGS "$BUILD/aviary_web.o" "$BUILD/libaviary_c.a" "$BUILD/libaviary_core.
   -sENVIRONMENT=web,worker -sASSERTIONS=0 \
   -o "$OUT/aviary.mjs"
 REVISION="$(sed -n 's/^revision //p' "$BUILD/cipherbird_revision.txt")"
-echo "ok: $OUT/aviary.wasm bundles CipherBird $REVISION ($(du -h "$OUT/aviary.wasm" | cut -f1), ${#EXPORTS[@]} exports)"
+echo "ok: $OUT/aviary.wasm bundles CipherBird $REVISION ($(wc -c <"$OUT/aviary.wasm" | tr -d " ") bytes, ${#EXPORTS[@]} exports)"

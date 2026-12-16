@@ -24,8 +24,7 @@ java --enable-native-access=ALL-UNNAMED -cp out:demo.jar -Daviary.path="$LIB" De
 
 The native library is resolved by `NativeLoader`: `-Daviary.path` / env
 `AVIARY_DYLIB` (dev), else a bundled `/native/<os>-<arch>/` resource, else
-the repo `build/` dir. The dev dylib's embedded rpath resolves `libcipherbird_c`
-automatically; the shipped engines are self contained, one library per
+the repo `build/` dir. Every engine is self contained, one library per
 platform.
 
 ## Surface
@@ -141,8 +140,8 @@ bash scripts/jvm/build_jar.sh 1.0.0
 java --enable-native-access=ALL-UNNAMED -jar dist/jvm/aviary-1.0.0.jar
 ```
 
-The jar carries the compiled binding and the native engine for macOS arm64
-and Linux x64 and arm64 under `/native/<os>-<arch>/`; `NativeLoader`
+The jar carries the compiled binding and the native engine for macOS arm64,
+Linux x64 and arm64 and Windows x64 under `/native/<os>-<arch>/`; `NativeLoader`
 extracts the slot (every file in its `index.txt`, today one self contained
 library with CipherBird linked in) into a temporary directory, and
 `-Daviary.path` or `AVIARY_DYLIB` still override it. Attach the jar to a GitHub release or

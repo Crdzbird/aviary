@@ -1,6 +1,6 @@
 # The SHA-256 of each Linux and Windows engine this version accepts, in
 # sha256sum format, written by scripts/release/desktop_engines.sh pin from
-# Desktop engines run 47402813960.
-17b8f10603afb85251d62561f540535a24cff74376248bf275ac6647db5442e3  libaviary_c-linux-x64.so
-f40576c7f99602c835b81abc54edfd35df15a034f8b007412cd858a683e78a29  libaviary_c-linux-arm64.so
-b20962e2b3462736a35bdf297f5a1d7d277a2a4e009b121499fa3ec80e9e3def  aviary_c-windows-x64.dll
+# Desktop engines run 49905556589.
+5aee7e0bbb9dc4bafeae4fc944ab085fdca60a4915f590e9309c0da0f945aa20  libaviary_c-linux-x64.so
+224218a38bdded14d92b2019f0ecdfd4e42221ab11d4d9646e7f027b40e0cc48  libaviary_c-linux-arm64.so
+1e0cf05552241005310f96b99a77e520c75b39a698f6ba414bce5b48b04351b4  aviary_c-windows-x64.dll

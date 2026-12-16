@@ -83,6 +83,11 @@ class RoundStateMachine {
   Value decision() const { return decision_; }
   Value locked_value() const { return locked_value_; }
   std::int64_t locked_round() const { return locked_round_; }
+  /// Whether this exact vote was already received.
+  bool has_vote(ConsensusMessage::Kind kind, std::uint32_t round, const Value& value, std::uint32_t sender) const;
+  /// Whether the decision may still depend on [value]: we voted for it, we are
+  /// locked on it, or more than a third of the power voted for it in one round.
+  bool relies_on(const Hash& value) const;
 
   /// Begin consensus (StartRound(0)).
   std::vector<Action> start();
@@ -109,9 +114,10 @@ class RoundStateMachine {
     std::int64_t valid_round = -1;
     bool present = false;
   };
+  using Votes = std::map<std::uint32_t, std::map<Value, std::set<std::uint32_t>>>;  // round -> value -> senders
   std::map<std::uint32_t, Proposal> proposals_;                        // round -> proposer's proposal
-  std::map<std::uint32_t, std::map<Value, std::set<std::uint32_t>>> prevotes_;   // round -> value -> senders
-  std::map<std::uint32_t, std::map<Value, std::set<std::uint32_t>>> precommits_; // round -> value -> senders
+  Votes prevotes_;
+  Votes precommits_;
   std::map<std::uint32_t, std::set<std::uint32_t>> any_msg_;           // round -> senders (round-skip)
 
   // "for the first time" guards.

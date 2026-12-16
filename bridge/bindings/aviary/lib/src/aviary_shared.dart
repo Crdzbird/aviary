@@ -1,7 +1,7 @@
 import 'package:aviary_dart/aviary.dart';
 
-/// Entry point of the Flutter package that shares its crypto engine with the
-/// cipherbird package. One native engine serves both libraries.
+/// Entry point of the Flutter package. The engine ships inside the plugin
+/// and stays private to it, so it runs next to any other crypto library.
 final class AviaryShared {
   const AviaryShared._();
 

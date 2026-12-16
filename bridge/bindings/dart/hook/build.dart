@@ -22,8 +22,7 @@ const _macOSPlugins = ['aviary', 'aviary_lite'];
 ///
 /// macOS: the prebuilt engine in `native/darwin-<arch>/`, unless the
 /// application depends on the aviary or aviary_lite plugin: those link the
-/// engine themselves (aviary against the CipherBird framework of the
-/// cipherbird package), and a second copy would end up in the app. The hook
+/// engine themselves, and a second copy would end up in the app. The hook
 /// runs with the package config of the application, so that check sees the
 /// whole dependency graph. iOS and Android are always served by the plugins.
 void main(List<String> args) async {

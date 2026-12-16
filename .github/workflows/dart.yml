@@ -65,9 +65,12 @@ jobs:
         working-directory: bridge/bindings/${{ matrix.package }}/example
         run: |
           flutter pub get
-          dart format --output=none --set-exit-if-changed lib test
+          dart format --output=none --set-exit-if-changed lib test integration_test
           flutter analyze --fatal-infos
           flutter test
+      - name: The built macOS app drives the engine inside it
+        working-directory: bridge/bindings/${{ matrix.package }}/example
+        run: flutter test integration_test -d macos
 
   # Flutter on desktop Linux. aviary_dart's build hook supplies the self
   # contained Linux engine to both plugins; in the aviary package it carries

@@ -31,14 +31,10 @@ endif()
 # Optional libFuzzer targets (needs a libFuzzer-capable clang, e.g. LLVM clang).
 option(AVIARY_BUILD_FUZZERS "Build libFuzzer targets" OFF)
 
-# Build the C ABI as a STATIC archive (for an XCFramework / static linking into
-# an app). In this mode we do NOT link cipherbird_c - its symbols are resolved
-# when the final app links (alongside cipherbird's own static lib). Only the
-# header is needed. Forced on for iOS.
+# Build the C ABI as a STATIC archive. In this mode cipherbird_c is not linked;
+# its symbols are resolved when the final program links, and only the header is
+# needed. scripts/build_static_archive.sh merges both into one archive.
 option(AVIARY_STATIC "Build aviary_c as a STATIC archive" OFF)
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-  set(AVIARY_STATIC ON CACHE BOOL "Force STATIC on iOS" FORCE)
-endif()
 
 # Cross-compiles only want the library; skip tests/tools/example.
 option(AVIARY_BUILD_TESTS "Build the test suite + tools" ON)
@@ -77,13 +73,20 @@ endif()
 # header-only C++ API - decouples our build from cipherbird's transitive deps.
 # Override the checkout location with -DCIPHERBIRD_ROOT=<path> if not a sibling.
 # -----------------------------------------------------------------------------
+#
+# By default a desktop build needs no checkout: it links CipherBird's released
+# static archive, downloaded and checked against cmake/cipherbird_pin.cmake
+# (see cmake/cipherbird_release.cmake). Naming a checkout, a header directory or
+# a library selects those instead.
+if(CMAKE_CROSSCOMPILING OR CIPHERBIRD_ROOT OR CIPHERBIRD_C_LIBRARY OR CIPHERBIRD_C_INCLUDE_DIR)
+  set(_aviary_release_default OFF)
+else()
+  set(_aviary_release_default ON)
+endif()
+option(AVIARY_CIPHERBIRD_RELEASE "Link the pinned CipherBird release archive"
+  ${_aviary_release_default})
 set(CIPHERBIRD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cryptolib"
     CACHE PATH "Path to the cipherbird checkout")
-
-# The Linux and Windows engines link CipherBird's released static archive,
-# downloaded and checked against cmake/cipherbird_pin.cmake, instead of a
-# checkout (see cmake/cipherbird_release.cmake).
-option(AVIARY_CIPHERBIRD_RELEASE "Link the pinned CipherBird release archive" OFF)
 if(AVIARY_CIPHERBIRD_RELEASE)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cipherbird_release.cmake")
 endif()
@@ -124,7 +127,11 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cipherbird_revision.cmake")
 # -- Core static library ------------------------------------------------------
 add_library(aviary_core STATIC
   src/version.cpp
-  src/crypto/cipherbird_backend.cpp
+  src/crypto/hash.cpp
+  src/crypto/signatures.cpp
+  src/crypto/bbs.cpp
+  src/crypto/opaque.cpp
+  src/crypto/channels.cpp
   src/crypto/keyring.cpp
   src/crypto/custody_signing.cpp
   src/crypto/threshold.cpp
@@ -226,12 +233,20 @@ else()
   add_library(aviary_c SHARED bridge/aviary_c.cpp)
   target_compile_definitions(aviary_c PRIVATE AVIARY_BUILD_SHARED)
   set_target_properties(aviary_c PROPERTIES BUILD_RPATH "${CIPHERBIRD_C_LIBDIR}")
-  # On ELF targets keep the engine's internals (CipherBird and its statically
-  # linked dependencies) out of the export table. This also lets the linker
-  # resolve their relocations locally, which a shared object otherwise refuses
-  # for objects that were not built position independent.
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW)
+  # The engine exports the aviary_* functions and nothing else, so its private
+  # copy of CipherBird and that library's dependencies never meet another copy
+  # in the same process. On ELF this also lets the linker resolve their
+  # relocations locally, which a shared object otherwise refuses for objects
+  # that were not built position independent.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android" OR MINGW)
     target_link_options(aviary_c PRIVATE -Wl,--exclude-libs,ALL)
+  endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
+    set(_aviary_exports "${CMAKE_CURRENT_SOURCE_DIR}/cmake/aviary_exports.map")
+    target_link_options(aviary_c PRIVATE "-Wl,--version-script=${_aviary_exports}")
+    set_property(TARGET aviary_c APPEND PROPERTY LINK_DEPENDS "${_aviary_exports}")
+  elseif(APPLE)
+    target_link_options(aviary_c PRIVATE -Wl,-dead_strip "-Wl,-exported_symbol,_aviary_*")
   endif()
   # aviary_c.dll, the name the Dart loader and the build hook expect, with the
   # GCC runtime, libstdc++ and winpthread linked in so the DLL needs only
@@ -303,6 +318,11 @@ endfunction()
 
 aviary_add_test(test_smoke tests/test_smoke.cpp)
 aviary_add_test(test_registry_threads tests/test_registry_threads.cpp)
+aviary_add_test(test_signature_rejection tests/test_signature_rejection.cpp)
+aviary_add_test(test_stored_data tests/test_stored_data.cpp)
+aviary_add_test(test_consensus_limits tests/test_consensus_limits.cpp)
+aviary_add_test(test_frame_buffer tests/test_frame_buffer.cpp)
+target_include_directories(test_frame_buffer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 aviary_add_test(test_codec tests/test_codec.cpp)
 aviary_add_test(test_merkle tests/test_merkle.cpp)
 aviary_add_test(test_signature_cache tests/test_signature_cache.cpp)
@@ -324,6 +344,7 @@ if(NOT AVIARY_STATIC)
     set_target_properties(${name} PROPERTIES BUILD_RPATH "${CIPHERBIRD_C_LIBDIR};${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
+  aviary_add_c_abi_test(test_c_abi_guards tests/test_c_abi_guards.cpp)
   aviary_add_c_abi_test(test_c_abi_persistence tests/test_c_abi_persistence.cpp)
   aviary_add_c_abi_test(test_c_abi_dynamic tests/test_c_abi_dynamic.cpp)
   aviary_add_c_abi_test(test_subchain_vectors tests/test_subchain_vectors.cpp)

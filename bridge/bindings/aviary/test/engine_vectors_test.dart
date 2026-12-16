@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:aviary/aviary.dart' hide CipherBirdBytes, CipherBirdText;
+import 'package:aviary/aviary.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The golden values of vectors/hash_blake3.txt and vectors/block_vectors.txt

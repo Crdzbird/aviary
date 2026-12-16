@@ -18,7 +18,7 @@ constexpr const char* kCipherBirdRevision = AVIARY_CIPHERBIRD_REVISION;
 }
 
 void init() {
-  if (cipherbird_init() != 0) {
+  if (cipherbird_init() != CIPHERBIRD_OK) {
     throw std::runtime_error("aviary::init: cipherbird_init failed");
   }
 }

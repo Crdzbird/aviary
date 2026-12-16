@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Go<->Flutter interop check - start the Go server, then run the Flutter client.
-# Prereq: aviary host lib built (cd ../.. && cmake --build build) and the
-# sibling cipherbird checkout present.
+# Prereq: the host library, built at the repository root with
+# cmake -S . -B build && cmake --build build.
 set -e
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ( cd "$ROOT/server" && CGO_ENABLED=1 go run . ) &

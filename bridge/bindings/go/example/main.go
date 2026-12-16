@@ -1,14 +1,13 @@
-// Example: the Aviary Go binding driving a chain, alongside cipherbird's Go
-// binding for off-chain crypto - both from one dependency.
+// Example: the Aviary Go binding driving a chain.
 //
 //	go run ./example
 package main
 
 import (
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
 
-	"github.com/Crdzbird/CipherBird/bridge/bindings/go/cipherbird"
 	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
 )
 
@@ -19,14 +18,6 @@ func main() {
 
 	fmt.Printf("aviary %s - crypto backend %s\n\n",
 		bc.Version(), bc.CryptoBackendVersion())
-
-	// -- Off-chain crypto via cipherbird (the same backend aviary links) --
-	doc := []byte("settlement-instruction:2026-06-08:EURx:1000000")
-	digest, _ := cipherbird.Blake3(doc, 32)
-	kp := cipherbird.Ed25519Keygen()
-	sig, _ := cipherbird.Ed25519Sign(digest, kp.Secret)
-	fmt.Println("cipherbird BLAKE3(doc):", hex.EncodeToString(digest))
-	fmt.Println("cipherbird Ed25519 sig valid:", cipherbird.Ed25519Verify(digest, sig, kp.Public))
 
 	// -- On-chain ledger via aviary --
 	node := bc.NewNode(1)
@@ -55,7 +46,10 @@ func main() {
 	fmt.Print("metrics:\n", node.Metrics())
 
 	// Multi-chain interop address derivation.
-	secp, _ := cipherbird.RandomBytes(32)
+	secp := make([]byte, 32)
+	if _, err := rand.Read(secp); err != nil {
+		panic(err)
+	}
 	secp[0] |= 1
 	fmt.Println("\ninterop addresses")
 	fmt.Println("  ethereum:", bc.EthAddress(secp))

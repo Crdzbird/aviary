@@ -105,6 +105,12 @@ class Keyring {
 class Vault {
  public:
   explicit Vault(ByteView master_key);
+  Vault(Vault&&) noexcept;
+  Vault& operator=(Vault&&) noexcept;
+  Vault(const Vault&) = delete;
+  Vault& operator=(const Vault&) = delete;
+  /// Wipes the master key.
+  ~Vault();
 
   /// Encrypt [plaintext] (with optional [aad] bound in). Throws on failure.
   SealedBlob seal(ByteView plaintext, std::string_view aad = "") const;

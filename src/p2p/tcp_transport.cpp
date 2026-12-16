@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "aviary/wire.hpp"
+#include "frame_buffer.hpp"
 #include "net_compat.hpp"
 
 namespace aviary::p2p {
@@ -35,12 +36,6 @@ constexpr int kConnectGraceMs = 1500;
 // Backoff between redial attempts to a peer whose connection dropped (or whose
 // listener isn't up yet - initial dial and reconnect share one path).
 constexpr int kRedialBackoffMs = 50;
-
-// Cap on a connection's pending outbound bytes. A peer that stops reading (or
-// reads too slowly) past this is disconnected rather than allowed to grow the
-// queue without bound or wedge the reactor - gossip is best-effort, and a
-// dropped dialer link redials anyway.
-constexpr std::size_t kMaxOutboundBytes = 4u * 1024u * 1024u;
 
 // How long to keep flushing after committing, so our final precommits reach a
 // peer that is still one vote short before we tear the sockets down.
@@ -115,8 +110,12 @@ struct Conn {
   // frame arrives and opens its sending chain. Everyone else can send at once.
   bool can_send = true;
   std::vector<Bytes> send_backlog;
-  Bytes in;                             // inbound bytes awaiting frame reassembly
-  Bytes out;                            // outbound framed bytes awaiting POLLOUT flush
+  std::size_t backlog_bytes = 0;
+  // Set by drop(): the socket is closed and the entry erased at the next reap,
+  // so a reference to this state stays valid for the rest of the iteration.
+  bool dropped = false;
+  FrameReader in;                       // inbound bytes awaiting frame reassembly
+  ByteQueue out;                        // outbound framed bytes awaiting POLLOUT flush
   std::unique_ptr<SecureSession> sess;  // kMutual tier
   std::unique_ptr<ArmoredChannel> chan; // kRatcheted tier
   std::unique_ptr<NoiseSession> noise;  // kNoiseXX tier
@@ -220,13 +219,13 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
     }
   }
 
-  // Queue a frame for [fd] (4-byte BE length prefix + payload) and try to flush.
-  // Returns false - and drops nothing itself - only on overflow; callers drop.
-  auto flush = [&](int fd, Conn& c) -> bool {  // false = fatal socket error
+  // Writes as much of the connection's queue as the kernel takes. Returns false
+  // on a fatal socket error.
+  auto flush = [&](int fd, Conn& c) -> bool {
     while (!c.out.empty()) {
       net::IoResult w = net::send_some(fd, c.out.data(), c.out.size());
       if (w > 0) {
-        c.out.erase(c.out.begin(), c.out.begin() + w);
+        c.out.consume(static_cast<std::size_t>(w));
       } else if (w < 0 && net::would_block()) {
         return true;  // kernel buffer full - POLLOUT will resume this
       } else if (w < 0 && net::interrupted()) {
@@ -238,10 +237,11 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
     return true;
   };
 
-  auto drop = [&](int fd) {
-    auto it = conns.find(fd);
-    if (it == conns.end()) return;
-    Conn& c = it->second;
+  // Takes the connection out of service. reap() closes and erases it later, so
+  // callers up the stack may keep using their reference and test c.dropped.
+  auto drop = [&](int fd, Conn& c) {
+    if (c.dropped) return;
+    c.dropped = true;
     // Only unmap the peer if this fd still IS its mapping - a redial may already
     // have installed a fresh socket that must not be clobbered by stale cleanup.
     if (c.ready) {
@@ -252,39 +252,41 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
     // remote dialer to come back.
     if (c.dialer && dial_targets.count(c.peer_id))
       redial_at[c.peer_id] = now_ms(start) + kRedialBackoffMs;
-    net::close_socket(fd);
-    conns.erase(it);
   };
 
-  auto queue_frame = [&](int fd, const Bytes& payload) {
-    auto it = conns.find(fd);
-    if (it == conns.end()) return;
-    Conn& c = it->second;
-    const std::uint32_t len = static_cast<std::uint32_t>(payload.size());
-    if (c.out.size() + 4 + payload.size() > kMaxOutboundBytes) {
-      drop(fd);  // backpressure overflow: the peer isn't reading - cut it off
-      return;
+  auto reap = [&] {
+    for (auto it = conns.begin(); it != conns.end();) {
+      if (!it->second.dropped) {
+        ++it;
+        continue;
+      }
+      net::close_socket(it->first);
+      it = conns.erase(it);
     }
-    c.out.push_back(static_cast<std::uint8_t>(len >> 24));
-    c.out.push_back(static_cast<std::uint8_t>(len >> 16));
-    c.out.push_back(static_cast<std::uint8_t>(len >> 8));
-    c.out.push_back(static_cast<std::uint8_t>(len));
-    c.out.insert(c.out.end(), payload.begin(), payload.end());
-    if (!flush(fd, c)) drop(fd);
+  };
+
+  // Queues one frame and tries to flush it. A peer that stops reading overflows
+  // its queue and is dropped, as is a broken socket.
+  auto queue_frame = [&](int fd, Conn& c, const Bytes& payload) {
+    if (c.dropped) return;
+    if (!append_frame(c.out, payload) || !flush(fd, c)) drop(fd, c);
   };
 
   // Send a consensus payload on [fd], encrypting per the connection's tier. A
   // ratcheted responder that can't send yet (no sending chain) buffers it until
   // the initiator's priming frame opens the chain.
-  auto send_payload = [&](int fd, const Bytes& plaintext) {
-    auto it = conns.find(fd);
-    if (it == conns.end()) return;
-    Conn& c = it->second;
+  auto send_payload = [&](int fd, Conn& c, const Bytes& plaintext) {
+    if (c.dropped) return;
     if (!c.can_send) {
+      c.backlog_bytes += plaintext.size();
+      if (c.backlog_bytes > kMaxFrameBytes) {
+        drop(fd, c);
+        return;
+      }
       c.send_backlog.push_back(plaintext);
       return;
     }
-    queue_frame(fd, secure ? conn_encrypt(c, plaintext) : plaintext);
+    queue_frame(fd, c, secure ? conn_encrypt(c, plaintext) : plaintext);
   };
 
   bool started = false;
@@ -294,14 +296,14 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
   // gossip never re-floods what it already relayed, so without an explicit
   // replay a healed partition stays stalled. Replay our whole per-height log;
   // the peer's dedup discards what it already has.
-  auto on_link_ready = [&](int fd, Conn& c) -> bool {  // false = conn dropped mid-replay
+  auto on_link_ready = [&](int fd, Conn& c) {
+    if (c.dropped) return;
     fd_by_peer[c.peer_id] = fd;
-    if (!started) return true;
+    if (!started) return;
     for (const Bytes& payload : node.replay_log()) {
-      if (conns.find(fd) == conns.end()) return false;  // dropped (overflow) - caller must stop
-      send_payload(fd, payload);
+      if (c.dropped) return;
+      send_payload(fd, c, payload);
     }
-    return conns.count(fd) != 0;
   };
 
   // Open (or reopen) the dialer-side link to [p]: connect, then either send the
@@ -328,33 +330,28 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
                                                     secure->identity.sig);
       c.chan = std::make_unique<ArmoredChannel>(std::move(chan));
       c.ready = true;
-      conns.emplace(fd, std::move(c));
-      queue_frame(fd, hello);
-      auto cit = conns.find(fd);
-      if (cit != conns.end()) {
-        // Prime the responder: a keepalive frame it can decrypt opens its
-        // sending chain (a ratchet responder can't speak until it receives).
-        queue_frame(fd, cit->second.chan->encrypt(Bytes{kFrameKeepalive}));
-        on_link_ready(fd, cit->second);
-      }
+      Conn& live = conns.emplace(fd, std::move(c)).first->second;
+      queue_frame(fd, live, hello);
+      // Prime the responder: a keepalive frame it can decrypt opens its
+      // sending chain (a ratchet responder can't speak until it receives).
+      queue_frame(fd, live, live.chan->encrypt(Bytes{kFrameKeepalive}));
+      on_link_ready(fd, live);
     } else if (noise) {
       // Noise XX initiator: msg0 out; ready once msg1 is consumed AND the
       // responder's identity proof verifies + pins.
       auto [s, msg0] = NoiseSession::begin_initiator(noise_id, secure->noise_prologue);
       c.noise = std::make_unique<NoiseSession>(std::move(s));
-      conns.emplace(fd, std::move(c));
-      queue_frame(fd, msg0);
+      queue_frame(fd, conns.emplace(fd, std::move(c)).first->second, msg0);
     } else if (secure) {
       auto [s, msg1] = SecureSession::begin_initiator(secure->peer_kem_pk.at(p.id), secure->identity.sig);
       c.sess = std::make_unique<SecureSession>(std::move(s));
-      conns.emplace(fd, std::move(c));
-      queue_frame(fd, msg1);  // ready only after we consume the peer's msg2
+      // Ready only after we consume the peer's msg2.
+      queue_frame(fd, conns.emplace(fd, std::move(c)).first->second, msg1);
     } else {
       c.ready = true;
-      auto [it, inserted] = conns.emplace(fd, std::move(c));
-      queue_frame(fd, id_frame(node.id()));  // announce who we are (before replay)
-      auto cit = conns.find(fd);
-      if (cit != conns.end()) on_link_ready(fd, cit->second);
+      Conn& live = conns.emplace(fd, std::move(c)).first->second;
+      queue_frame(fd, live, id_frame(node.id()));  // announce who we are (before replay)
+      on_link_ready(fd, live);
     }
   };
 
@@ -374,12 +371,13 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
       auto it = fd_by_peer.find(r.to);
       if (it == fd_by_peer.end()) continue;  // link down - gossip is best-effort
       const int fd = it->second;
-      send_payload(fd, r.message);
+      send_payload(fd, conns.at(fd), r.message);
     }
     for (const auto& t : out.timeouts) timers.push_back({now_ms(start) + kTimeoutMs, t.step, t.round});
   };
 
   while (now_ms(start) <= deadline_ms) {
+    reap();
     // (Re)dial any due targets - initial connections and dropped links alike.
     {
       const std::int64_t t = now_ms(start);
@@ -415,26 +413,27 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
     for (std::size_t i = 0; i < order.size(); ++i) {
       const int fd = order[i];
       auto cit = conns.find(fd);
-      if (cit == conns.end()) continue;
+      if (cit == conns.end() || cit->second.dropped) continue;
       Conn& c = cit->second;
 
       // Resume a send the kernel previously couldn't take.
       if (pfds[i + 1].revents & POLLOUT) {
         if (!flush(fd, c)) {
-          drop(fd);
+          drop(fd, c);
           continue;
         }
       }
 
       if (!(pfds[i + 1].revents & (POLLIN | POLLHUP | POLLERR))) continue;
 
-      // Drain everything readable (non-blocking socket -> loop to EAGAIN).
+      // Drain what is readable (non-blocking socket -> loop to EAGAIN), up to
+      // one full frame buffer; poll() reports the rest on the next iteration.
       bool closed = false;
       std::uint8_t tmp[4096];
-      for (;;) {
+      while (!c.in.full()) {
         net::IoResult r = net::recv_some(fd, tmp, sizeof(tmp));
         if (r > 0) {
-          c.in.insert(c.in.end(), tmp, tmp + r);
+          c.in.append(tmp, static_cast<std::size_t>(r));
         } else if (r < 0 && net::would_block()) {
           break;
         } else if (r < 0 && net::interrupted()) {
@@ -444,26 +443,23 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
           break;
         }
       }
-      if (closed) {
-        drop(fd);
-        continue;
-      }
 
-      bool dropped = false;
-      while (!dropped && c.in.size() >= 4) {
-        const std::uint32_t len = (static_cast<std::uint32_t>(c.in[0]) << 24) |
-                                  (static_cast<std::uint32_t>(c.in[1]) << 16) |
-                                  (static_cast<std::uint32_t>(c.in[2]) << 8) | static_cast<std::uint32_t>(c.in[3]);
-        if (c.in.size() < 4u + len) break;
-        Bytes frame(c.in.begin() + 4, c.in.begin() + 4 + len);
-        c.in.erase(c.in.begin(), c.in.begin() + 4 + len);
+      // Frames that arrived before an orderly close still count: they may hold
+      // the last votes of a peer that committed and left.
+      while (!c.dropped) {
+        Bytes frame;
+        const FrameReader::Status status = c.in.next(frame);
+        if (status == FrameReader::Status::kNeedMore) break;
+        if (status == FrameReader::Status::kTooLarge) {
+          drop(fd, c);
+          break;
+        }
 
         if (c.ready) {
           // Fault injection: sever this link once, after N frames from the peer.
           if (chaos && !chaos_done && c.peer_id == chaos->peer && ++chaos_frames >= chaos->after_frames) {
             chaos_done = true;
-            drop(fd);
-            dropped = true;
+            drop(fd, c);
             break;
           }
           // A live consensus frame.
@@ -474,15 +470,16 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
               // flush whatever it buffered while it couldn't speak.
               if (!c.can_send) {
                 c.can_send = true;
-                for (const Bytes& b : c.send_backlog) queue_frame(fd, conn_encrypt(c, b));
+                const std::vector<Bytes> backlog = std::move(c.send_backlog);
                 c.send_backlog.clear();
+                c.backlog_bytes = 0;
+                for (const Bytes& b : backlog) send_payload(fd, c, b);
               }
               // An empty plaintext is a transport priming/keepalive, not a
               // consensus message - a real wire message is never zero-length.
               if (!pt.empty()) pending.emplace_back(c.peer_id, std::move(pt));
             } catch (...) {
-              drop(fd);  // tamper / desync - cut the peer off (redial -> fresh keys)
-              dropped = true;
+              drop(fd, c);  // tamper / desync - cut the peer off (redial -> fresh keys)
             }
           } else {
             pending.emplace_back(c.peer_id, std::move(frame));
@@ -498,10 +495,10 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
               if (!c.noise->handshake_done()) {
                 Bytes msg2 = c.noise->complete_initiator(frame);
                 Bytes proof = c.noise->identity_proof();
-                queue_frame(fd, msg2);
-                if (conns.find(fd) == conns.end()) { dropped = true; continue; }
-                queue_frame(fd, proof);
-                if (conns.find(fd) == conns.end()) { dropped = true; continue; }
+                queue_frame(fd, c, msg2);
+                if (c.dropped) continue;
+                queue_frame(fd, c, proof);
+                if (c.dropped) continue;
                 waiting = true;
               } else {
                 c.noise->verify_identity_proof(frame);
@@ -511,14 +508,14 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
             } else if (!c.noise) {
               auto [s, msg1] = NoiseSession::accept_responder(noise_id, frame, secure->noise_prologue);
               c.noise = std::make_unique<NoiseSession>(std::move(s));
-              queue_frame(fd, msg1);
-              if (conns.find(fd) == conns.end()) { dropped = true; continue; }
+              queue_frame(fd, c, msg1);
+              if (c.dropped) continue;
               waiting = true;
             } else if (!c.noise->handshake_done()) {
               c.noise->complete_responder(frame);
               Bytes proof = c.noise->identity_proof();
-              queue_frame(fd, proof);
-              if (conns.find(fd) == conns.end()) { dropped = true; continue; }
+              queue_frame(fd, c, proof);
+              if (c.dropped) continue;
               waiting = true;
             } else {
               c.noise->verify_identity_proof(frame);
@@ -527,16 +524,12 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
               c.peer_id = found->second;  // a redial replaces any stale mapping
             }
           } catch (...) {
-            drop(fd);  // bad handshake / proof failed / not on the allow-list
-            dropped = true;
+            drop(fd, c);  // bad handshake / proof failed / not on the allow-list
             continue;
           }
           if (waiting) continue;
           c.ready = true;
-          if (!on_link_ready(fd, c)) {
-            dropped = true;
-            continue;
-          }
+          on_link_ready(fd, c);
         } else if (ratcheted) {
           // Ratchet responder consuming the armored hello: accept, map the
           // authenticated initiator identity -> validator id. No reply frame; the
@@ -545,81 +538,63 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
             c.chan = std::make_unique<ArmoredChannel>(
                 ArmoredChannel::accept(frame, secure->ratchet_prekey, secure->identity.sig));
           } catch (...) {
-            drop(fd);  // bad handshake / failed initiator auth
-            dropped = true;
+            drop(fd, c);  // bad handshake / failed initiator auth
             continue;
           }
           auto found = id_by_sig.find(c.chan->peer_identity());
           if (found == id_by_sig.end()) {
-            drop(fd);  // unknown identity - not on the allow-list
-            dropped = true;
+            drop(fd, c);  // unknown identity - not on the allow-list
             continue;
           }
           c.peer_id = found->second;
           c.ready = true;
           c.can_send = false;  // responder can't encrypt until it decrypts once
-          if (!on_link_ready(fd, c)) {
-            dropped = true;
-            continue;
-          }
+          on_link_ready(fd, c);
         } else if (secure && c.dialer) {
           // Initiator consuming msg2: complete + pin the peer's identity.
           try {
             c.sess->complete_initiator(frame);
           } catch (...) {
-            drop(fd);
-            dropped = true;
+            drop(fd, c);
             continue;
           }
           if (c.sess->peer_identity() != secure->peer_sig_pk.at(c.peer_id)) {
-            drop(fd);  // authenticated key isn't the validator we dialed
-            dropped = true;
+            drop(fd, c);  // authenticated key isn't the validator we dialed
             continue;
           }
           c.ready = true;
-          if (!on_link_ready(fd, c)) {
-            dropped = true;
-            continue;
-          }
+          on_link_ready(fd, c);
         } else if (secure) {
           // Responder consuming msg1: reply msg2, map identity -> validator id.
           try {
             auto [s, msg2] = SecureSession::accept_responder(secure->identity, frame);
             c.sess = std::make_unique<SecureSession>(std::move(s));
-            queue_frame(fd, msg2);
+            queue_frame(fd, c, msg2);
           } catch (...) {
-            drop(fd);
-            dropped = true;
-            continue;
+            drop(fd, c);
           }
+          if (c.dropped) continue;
           auto found = id_by_sig.find(c.sess->peer_identity());
           if (found == id_by_sig.end()) {
-            drop(fd);  // unknown identity - not on the allow-list
-            dropped = true;
+            drop(fd, c);  // unknown identity - not on the allow-list
             continue;
           }
           // A redial replaces any stale mapping for this peer.
           c.peer_id = found->second;
           c.ready = true;
-          if (!on_link_ready(fd, c)) {
-            dropped = true;
-            continue;
-          }
+          on_link_ready(fd, c);
         } else {
           // Plaintext accepter: first frame is the dialer's id hello.
           if (frame.size() != 4) {
-            drop(fd);
-            dropped = true;
+            drop(fd, c);
             continue;
           }
           c.peer_id = decode_id(frame);
           c.ready = true;
-          if (!on_link_ready(fd, c)) {
-            dropped = true;
-            continue;
-          }
+          on_link_ready(fd, c);
         }
       }
+      if (closed) drop(fd, c);
     }
 
     // Begin consensus exactly once: as soon as every peer link is up, or after

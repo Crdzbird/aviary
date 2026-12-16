@@ -47,6 +47,7 @@ Hash RoundDriver::get_value() {
 
 bool RoundDriver::applicable(const Hash& block_id) {
   if (auto memo = applicable_memo_.find(block_id); memo != applicable_memo_.end()) return memo->second;
+  if (blocks_.count(block_id) == 0) return false;  // may still arrive, so not remembered
   const bool ok = check_applicable(block_id);
   applicable_memo_[block_id] = ok;
   return ok;
@@ -131,39 +132,105 @@ RoundDriver::Output RoundDriver::run(const std::vector<Action>& actions) {
 
 RoundDriver::Output RoundDriver::start() { return run(sm_.start()); }
 
-RoundDriver::Output RoundDriver::deliver(const wire::ConsensusMsg& msg) {
-  if (msg.height != height_) return {};
+namespace {
+RoundDriver::Output with_verdict(RoundDriver::Output::Verdict verdict) {
+  RoundDriver::Output out;
+  out.verdict = verdict;
+  return out;
+}
 
+RoundDriver::Output dropped() { return with_verdict(RoundDriver::Output::Verdict::kDropped); }
+}  // namespace
+
+RoundDriver::Output RoundDriver::deliver(const wire::ConsensusMsg& msg) {
+  if (msg.height != height_) return with_verdict(Output::Verdict::kUnjudged);
+  Output out = judge(msg);
+  // Once we committed, our validator set may already be the next height's: a
+  // late message we cannot place may still be what a slower peer needs.
+  if (committed_ && out.verdict == Output::Verdict::kDropped) out.verdict = Output::Verdict::kUnjudged;
+  return out;
+}
+
+RoundDriver::Output RoundDriver::judge(const wire::ConsensusMsg& msg) {
+  if (msg.sender >= vset_.size()) return dropped();
+  if (msg.round > sm_.round() && msg.round - sm_.round() > limits_.rounds_ahead) return dropped();
+  switch (msg.kind) {
+    case 0: return accept_proposal(msg);
+    case 1:
+    case 2: return accept_vote(msg);
+    default: return dropped();
+  }
+}
+
+RoundDriver::Output RoundDriver::accept_proposal(const wire::ConsensusMsg& msg) {
+  if (msg.sender != msg.round % vset_.size()) return dropped();  // not this round's proposer
+  if (!msg.has_value || msg.block.empty()) return dropped();     // an honest proposer always sends the block
+  if (blocks_.count(msg.block_id) == 0) {
+    try {
+      Block b = Block::decode_all(view(msg.block));
+      if (b.header.hash() != msg.block_id) return dropped();
+      if (!hold_block(msg.block_id, std::move(b), msg.block.size())) return dropped();
+    } catch (...) {
+      return dropped();
+    }
+  }
   ConsensusMessage cm;
+  cm.kind = ConsensusMessage::Kind::kProposal;
   cm.round = msg.round;
   cm.sender = msg.sender;
   cm.valid_round = msg.valid_round;
-
-  if (msg.kind == 0) {  // proposal
-    if (!msg.block.empty()) {
-      try {
-        Block b = Block::decode_all(view(msg.block));
-        if (b.header.hash() == msg.block_id) blocks_[msg.block_id] = std::move(b);
-      } catch (...) {
-        return {};  // malformed block -> ignore the proposal
-      }
-    }
-    cm.kind = ConsensusMessage::Kind::kProposal;
-    cm.value = msg.has_value ? Value{msg.block_id} : Value{};
-  } else {  // prevote / precommit
-    if (msg.sender >= vset_.size()) return {};
-    const bool precommit = msg.kind == 2;
-    const Hash bid = msg.has_value ? msg.block_id : crypto::zero_hash();
-    const Bytes signing = vote_signing_bytes(chain_id_, height_, msg.round, bid, msg.sender);
-    if (!crypto::bls_verify(view(signing), view(msg.signature),
-                            view(vset_.at(msg.sender).bls_pubkey))) {
-      return {};  // bad signature -> drop
-    }
-    if (precommit) precommit_sigs_[msg.round][bid][msg.sender] = msg.signature;
-    cm.kind = precommit ? ConsensusMessage::Kind::kPrecommit : ConsensusMessage::Kind::kPrevote;
-    cm.value = msg.has_value ? Value{msg.block_id} : Value{};
-  }
+  cm.value = Value{msg.block_id};
   return run(sm_.receive(cm));
+}
+
+RoundDriver::Output RoundDriver::accept_vote(const wire::ConsensusMsg& msg) {
+  // The signature covers the block id, with zero for nil, and none of the
+  // other fields: a vote that disagrees with that was altered on the way.
+  if (!msg.block.empty() || msg.valid_round != -1) return dropped();
+  if (msg.has_value == (msg.block_id == crypto::zero_hash())) return dropped();
+  const bool precommit = msg.kind == 2;
+  ConsensusMessage cm;
+  cm.kind = precommit ? ConsensusMessage::Kind::kPrecommit : ConsensusMessage::Kind::kPrevote;
+  cm.round = msg.round;
+  cm.sender = msg.sender;
+  cm.value = msg.has_value ? Value{msg.block_id} : Value{};
+  if (sm_.has_vote(cm.kind, cm.round, cm.value, cm.sender)) return dropped();
+
+  const bool unknown = msg.has_value && blocks_.count(msg.block_id) == 0;
+  const auto slot = std::make_tuple(msg.round, msg.sender, msg.kind);
+  if (unknown) {
+    auto it = unknown_votes_.find(slot);
+    if (it != unknown_votes_.end() && it->second >= limits_.unknown_votes) return dropped();
+  }
+  const Hash bid = msg.has_value ? msg.block_id : crypto::zero_hash();
+  const Bytes signing = vote_signing_bytes(chain_id_, height_, msg.round, bid, msg.sender);
+  if (!crypto::bls_verify(view(signing), view(msg.signature), view(vset_.at(msg.sender).bls_pubkey)))
+    return dropped();
+  if (unknown) ++unknown_votes_[slot];
+  if (precommit) precommit_sigs_[msg.round][bid][msg.sender] = msg.signature;
+  return run(sm_.receive(cm));
+}
+
+bool RoundDriver::hold_block(const Hash& id, Block block, std::size_t encoded_size) {
+  if (encoded_size > limits_.block_bytes) return false;
+  while (received_.size() >= limits_.blocks || received_bytes_ > limits_.block_bytes - encoded_size)
+    if (!release_one_block()) return false;
+  blocks_[id] = std::move(block);
+  received_.push_back(HeldBlock{id, encoded_size});
+  received_bytes_ += encoded_size;
+  return true;
+}
+
+bool RoundDriver::release_one_block() {
+  for (auto it = received_.begin(); it != received_.end(); ++it) {
+    if (sm_.relies_on(it->id)) continue;
+    blocks_.erase(it->id);
+    applicable_memo_.erase(it->id);
+    received_bytes_ -= it->bytes;
+    received_.erase(it);
+    return true;
+  }
+  return false;
 }
 
 RoundDriver::Output RoundDriver::on_timeout(Step step, std::uint32_t round) {
@@ -176,6 +243,9 @@ RoundDriver::Output RoundDriver::advance() {
   height_ = ledger_->tip().height + 1;
   sm_ = RoundStateMachine(make_config());
   blocks_.clear();
+  received_.clear();
+  received_bytes_ = 0;
+  unknown_votes_.clear();
   applicable_memo_.clear();
   precommit_sigs_.clear();
   committed_ = false;

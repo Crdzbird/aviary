@@ -9,7 +9,6 @@ require (
 )
 
 require (
-	github.com/Crdzbird/CipherBird/bridge/bindings/go v0.0.0-20261120163107-23735fcf3b48 // indirect
 	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect

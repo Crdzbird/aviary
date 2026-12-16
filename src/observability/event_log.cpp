@@ -51,7 +51,16 @@ void JsonEventLog::emit(std::string json) {
     hook_(json);
     return;
   }
+  if (events_.size() == kCapacity) {
+    events_.pop_front();
+    ++dropped_;
+  }
   events_.push_back(std::move(json));
+}
+
+void JsonEventLog::report(MetricsRegistry& metrics) const {
+  Counter& counter = metrics.counter("aviary_events_dropped_total", "events lost because the buffer was not drained");
+  counter.inc(dropped_ - counter.value());
 }
 
 void JsonEventLog::set_hook(Hook hook) { hook_ = std::move(hook); }

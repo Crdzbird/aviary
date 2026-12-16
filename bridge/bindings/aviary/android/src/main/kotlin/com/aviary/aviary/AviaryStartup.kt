@@ -15,7 +15,6 @@ import kotlin.concurrent.thread
 class AviaryStartup : ContentProvider() {
     override fun onCreate(): Boolean {
         thread(name = "aviary-preload", isDaemon = true) {
-            runCatching { System.loadLibrary("cipherbird") }
             runCatching { System.loadLibrary("aviary_c") }
         }
         return true

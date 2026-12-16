@@ -1,55 +1,48 @@
 #!/usr/bin/env bash
-# Build libaviary_c.so for each Android ABI.
-#   full (default): links CipherBird's shared libcipherbird.so (shipped by the
-#                   cipherbird pub package); output -> aviary plugin jniLibs
-#   lite:           links CipherBird's STATIC archives so the .so is self
-#                   contained; output -> aviary_lite plugin jniLibs
-# Usage: build_so.sh [full|lite]
+# Builds the self-contained Android engine, libaviary_c.so per ABI, and stages
+# it for the aviary and aviary_lite plugins. CipherBird is linked in from the
+# archives of scripts/cipherbird/build_archives.sh (override the checkout with
+# CIPHERBIRD_ROOT); only the aviary_* functions are exported.
+# Usage: build_so.sh            requires ANDROID_NDK_HOME
 set -euo pipefail
-MODE="${1:-full}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CIPHERBIRD_ROOT="${CIPHERBIRD_ROOT:-$ROOT/../cryptolib}"
-CIPHERBIRD_JNILIBS="$CIPHERBIRD_ROOT/bridge/bindings/cipherbird/android/src/main/jniLibs"
-CIPHERBIRD_STATIC="$CIPHERBIRD_ROOT/build-android-static"
-CIPHERBIRD_DEPS="$CIPHERBIRD_ROOT/third_party/android"
-case "$MODE" in
-  full) PLUGIN_JNILIBS="$ROOT/bridge/bindings/aviary/android/src/main/jniLibs" ;;
-  lite) PLUGIN_JNILIBS="$ROOT/bridge/bindings/aviary_lite/android/src/main/jniLibs" ;;
-  *) echo "usage: $0 [full|lite]"; exit 1 ;;
-esac
-NDK="${ANDROID_NDK_HOME:-}"
-if [[ -z "$NDK" ]]; then
-  NDK="$(ls -d "$HOME/Library/Android/sdk/ndk/"* 2>/dev/null | sort -V | tail -1 || true)"
-fi
-[[ -n "$NDK" && -f "$NDK/build/cmake/android.toolchain.cmake" ]] || { echo "Android NDK not found (set ANDROID_NDK_HOME)"; exit 1; }
-echo "NDK: $NDK  mode: $MODE"
-BUILD="$ROOT/build-android-$MODE"
-mkdir -p "$BUILD"
-for abi in arm64-v8a x86_64; do
-  if [[ "$MODE" == full ]]; then
-    engine="$CIPHERBIRD_JNILIBS/$abi/libcipherbird.so"
-    [[ -f "$engine" ]] || { echo "missing $engine"; exit 1; }
-  else
-    deps="$CIPHERBIRD_DEPS/$abi/lib"
-    engine="$CIPHERBIRD_STATIC/$abi/libcipherbird_c.a"
-    [[ -f "$engine" ]] || { echo "missing $engine (build CipherBird with -DCIPHERBIRD_STATIC=ON for Android)"; exit 1; }
-    for dep in libsodium libblake3 liboqs libcrypto libblst libsecp256k1; do
-      [[ -f "$deps/$dep.a" ]] || { echo "missing $deps/$dep.a"; exit 1; }
-      engine="$engine;$deps/$dep.a"
-    done
-  fi
-  echo "-- building $abi --"
+: "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME}"
+export ANDROID_NDK_HOME
+ABIS="${AVIARY_ANDROID_ABIS:-arm64-v8a x86_64}"
+BUILD="$ROOT/build-android"
+WANT="$(grep -c '^AVIARY_API' "$ROOT/bridge/aviary_c.h")"
+TAG="$(sed -n 's/^set(AVIARY_CIPHERBIRD_TAG "\(.*\)")$/\1/p' "$ROOT/cmake/cipherbird_pin.cmake")"
+TOOLS="$(echo "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)"
+die() { echo "ERROR: $*" >&2; exit 1; }
+SOURCE="$(AVIARY_ANDROID_ABIS="$ABIS" bash "$ROOT/scripts/cipherbird/build_archives.sh" android)"
+
+for abi in $ABIS; do
+  engine="$SOURCE/build-android-static/$abi/libcipherbird_c.a"
+  for dep in libsodium libblake3 liboqs libcrypto libblst libsecp256k1; do
+    engine="$engine;$SOURCE/third_party/android/$abi/lib/$dep.a"
+  done
+  mkdir -p "$BUILD"
+  rm -rf "${BUILD:?}/$abi"
   cmake -B "$BUILD/$abi" -S "$ROOT" -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCIPHERBIRD_ROOT="$CIPHERBIRD_ROOT" \
-    -DCIPHERBIRD_C_INCLUDE_DIR="$CIPHERBIRD_ROOT/bridge" \
-    -DCIPHERBIRD_C_LIBRARY="$engine" >/dev/null
-  cmake --build "$BUILD/$abi" --target aviary_c >/dev/null
-  "$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip" --strip-unneeded "$BUILD/$abi/libaviary_c.so"
-  mkdir -p "$PLUGIN_JNILIBS/$abi"
-  cp "$BUILD/$abi/libaviary_c.so" "$PLUGIN_JNILIBS/$abi/"
-  echo "   $(du -h "$PLUGIN_JNILIBS/$abi/libaviary_c.so" | awk '{print $1}')  $abi/libaviary_c.so"
+    -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release -DAVIARY_REQUIRE_FRESH_CIPHERBIRD=ON \
+    -DCIPHERBIRD_ROOT="$SOURCE" -DCIPHERBIRD_C_INCLUDE_DIR="$SOURCE/bridge" \
+    -DCIPHERBIRD_C_LIBRARY="$engine" > "$BUILD/$abi.log" 2>&1 \
+    || { tail -40 "$BUILD/$abi.log"; die "configuring $abi failed"; }
+  cmake --build "$BUILD/$abi" --target aviary_c >> "$BUILD/$abi.log" 2>&1 \
+    || { tail -40 "$BUILD/$abi.log"; die "building $abi failed"; }
+  grep -qx "revision $TAG" "$BUILD/$abi/cipherbird_revision.txt" || die "$abi does not bundle CipherBird $TAG"
+  lib="$BUILD/$abi/libaviary_c.so"
+  "$TOOLS/llvm-strip" --strip-unneeded "$lib"
+  exports="$("$TOOLS/llvm-nm" -D --defined-only "$lib" | awk '{print $3}')"
+  [[ "$(echo "$exports" | grep -c '^aviary_')" == "$WANT" && "$(echo "$exports" | grep -vc '^aviary_')" == 0 ]] \
+    || die "$abi does not export exactly the $WANT functions of aviary_c.h"
+  needed="$("$TOOLS/llvm-readelf" -d "$lib" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | grep -vxE 'lib(c|m|dl|log)\.so' || true)"
+  [[ -z "$needed" ]] || die "$abi needs more than the system libraries: $needed"
+  for plugin in aviary aviary_lite; do
+    out="$ROOT/bridge/bindings/$plugin/android/src/main/jniLibs/$abi"
+    mkdir -p "$out"
+    cp "$lib" "$out/"
+  done
+  echo "ok: $abi $(wc -c < "$lib" | tr -d ' ') bytes, $WANT functions, CipherBird $TAG"
 done
-echo "done."

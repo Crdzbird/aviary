@@ -9,7 +9,6 @@ light-client proofs, and derive/sign cross-chain transactions.
 
 ```
 HTTP client --REST/JSON--> aviary-api (Go) --cgo--> libaviary_c
-                                                            `--> libcipherbird_c
 ```
 
 ---
@@ -35,17 +34,15 @@ HTTP client --REST/JSON--> aviary-api (Go) --cgo--> libaviary_c
 | Go | 1.24+ |
 | cgo | **`CGO_ENABLED=1`** (default unless cross-compiling) - this service links C |
 | Toolchain | a C/C++ toolchain (clang/gcc) and `cmake`/`ninja` to build the native libs |
-| Native libs | `libaviary_c` + `libcipherbird_c` (built once; see below) |
+| Native libs | `libaviary_c` (built once; see below) |
 
-> Aviary's crypto backend is **cipherbird**. Until both are published, you
-> consume them from **sibling checkouts** via Go `replace` directives.
+> The examples below use a sibling checkout through a Go `replace` directive.
 
 Lay the repos out side by side:
 
 ```
 ~/code/
 |-- aviary/        # github.com/Crdzbird/aviary
-|-- cipherbird/           # the cipherbird repo (private/sibling)
 `-- aviary-api/    # THIS service
 ```
 
@@ -54,15 +51,11 @@ Lay the repos out side by side:
 ## 1. Build the native libraries (once)
 
 ```bash
-# cipherbird (provides libcipherbird_c)
-( cd ../cryptolib   && cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release && cmake --build build/release )
-
-# aviary (provides libaviary_c, which links cipherbird)
 ( cd ../aviary && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build )
 ```
 
-The Aviary Go binding's default (`cgo_local`) linkage bakes the rpaths to
-these build dirs, so dev binaries run with **no `LD_LIBRARY_PATH`/`DYLD_LIBRARY_PATH`**.
+The Aviary Go binding's default (`cgo_local`) linkage bakes the rpath to
+that build directory, so dev binaries run with **no `LD_LIBRARY_PATH`/`DYLD_LIBRARY_PATH`**.
 
 ## 2. Wire up the dependency (`go.mod`)
 
@@ -73,9 +66,8 @@ go 1.24
 
 require github.com/Crdzbird/aviary/bridge/bindings/go v0.0.0-00010101000000-000000000000
 
-// Sibling checkouts (neither library is published yet).
+// The sibling checkout.
 replace github.com/Crdzbird/aviary/bridge/bindings/go => ../aviary/bridge/bindings/go
-replace github.com/Crdzbird/CipherBird/bridge/bindings/go    => ../cryptolib/bridge/bindings/go
 ```
 
 Import the package:
@@ -266,27 +258,26 @@ func (s *server) produceBlock(w http.ResponseWriter, r *http.Request) {
 CGO_ENABLED=1 go build -o aviary-api ./cmd/server
 ```
 
-Ship `libaviary_c` + `libcipherbird_c` alongside, or rely on the baked dev
+Ship `libaviary_c` alongside, or rely on the baked dev
 rpaths / set `LD_LIBRARY_PATH`.
 
 ### Static (recommended for containers) - one self-contained binary
 
-Build the merged static archives once, then link them in:
+Build the merged static archive once, then link it in:
 
 ```bash
-( cd ../cryptolib    && scripts/build_static_archive.sh )   # build/static/libcipherbird_c.a
 ( cd ../aviary && scripts/build_static_archive.sh )   # build/static/libaviary_c.a
 
-CGO_ENABLED=1 go build -tags "aviary_static cipherbird_static" -o aviary-api ./cmd/server
+CGO_ENABLED=1 go build -tags aviary_static -o aviary-api ./cmd/server
 ```
 
-The result has **no `libaviary_c` / `libcipherbird_c` shared-library
+The result has **no `libaviary_c` shared-library
 dependency** - nothing to ship, no rpath, no `LD_LIBRARY_PATH` (only the system
 C++ runtime). Verify:
 
 ```bash
-otool -L aviary-api | grep -iE 'aviary|cipherbird' || echo "self-contained ok"   # macOS
-ldd      aviary-api | grep -iE 'aviary|cipherbird' || echo "self-contained ok"   # Linux
+otool -L aviary-api | grep -i aviary || echo "self-contained ok"   # macOS
+ldd      aviary-api | grep -i aviary || echo "self-contained ok"   # Linux
 ```
 
 ### Docker (multi-stage, static)
@@ -295,9 +286,9 @@ ldd      aviary-api | grep -iE 'aviary|cipherbird' || echo "self-contained ok"  
 FROM golang:1.24 AS build
 RUN apt-get update && apt-get install -y cmake ninja-build clang
 WORKDIR /src
-# COPY the three repos (aviary-api, aviary, cipherbird) side by side,
-# build the static archives, then:
-RUN CGO_ENABLED=1 go build -tags "aviary_static cipherbird_static" \
+# COPY both repos (aviary-api, aviary) side by side,
+# build the static archive, then:
+RUN CGO_ENABLED=1 go build -tags aviary_static \
     -o /out/aviary-api ./cmd/server
 
 FROM gcc:14-slim          # provides libstdc++ for the C++ runtime
