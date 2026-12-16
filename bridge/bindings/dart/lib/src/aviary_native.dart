@@ -33,6 +33,7 @@ part 'core/marshal.dart';
 part 'core/native_handle.dart';
 part 'core/node_event_sink.dart';
 part 'core/registries.dart';
+part 'core/scoped.dart';
 part 'types/account.dart';
 part 'types/account_impl.dart';
 part 'types/assurance_profile.dart';
