@@ -36,9 +36,9 @@ public final class Main {
             System.out.println("  BTC: " + bc.btcAddress(btcKey));
             System.out.println("  SOL: " + bc.solAddress(alice.secret()));
 
-            node.close();
             // Portable account export - the three tiers, all fail-closed.
             var hy = node.newAccountHybrid();
+            node.close();
             byte[] env1 = bc.sealAccountPassphrase(hy.publicKey(), hy.secret(), "backup", 3, 1 << 16);
             if (!java.util.Arrays.equals(bc.openAccountPassphrase(env1, "backup").secret(), hy.secret()))
                 throw new IllegalStateException("passphrase round-trip");
@@ -581,6 +581,7 @@ public final class Main {
             System.out.println("networked records OK");
 
             DynamicSubchainChecks.run(bc);
+            LifecycleChecks.run(bc);
 
             System.out.println("\nALL GOOD");
         }

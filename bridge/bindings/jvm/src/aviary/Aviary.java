@@ -1,7 +1,6 @@
 package aviary;
 
 import java.lang.foreign.*;
-import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
 import static java.lang.foreign.ValueLayout.*;
 
@@ -12,17 +11,15 @@ import static java.lang.foreign.ValueLayout.*;
  * Java and Kotlin alike.
  */
 public final class Aviary implements AutoCloseable {
-    private final Arena arena = Arena.ofShared();
     private final Linker linker = Linker.nativeLinker();
     private final SymbolLookup lib;
+    private final NativeFunction.Releases releases;
 
-    static final GroupLayout BUF = MemoryLayout.structLayout(ADDRESS.withName("data"), JAVA_LONG.withName("len"));
-    static final GroupLayout RES = MemoryLayout.structLayout(BUF.withName("buf"), ADDRESS.withName("error"));
-    static final long B = BUF.byteSize();
+    static final MemoryLayout RES = NativeFunction.RESULT;
 
-    private final MethodHandle init, version, backend, nodeNew, nodeFree, newAccount, addr, credit,
+    private final NativeFunction init, version, backend, nodeNew, nodeFree, newAccount, addr, credit,
             submit, submitFee, produce, height, balance, nonce, mempool, stateRoot, drain, metrics, prove,
-            verifyProof, ethAddr, btcAddr, solAddr, bufFree, strFree,
+            verifyProof, ethAddr, btcAddr, solAddr,
             newAccountHybrid, submitHybrid,
             ksNew, ksAdd, ksReveal, ksSerialise, ksLoad, ksUnlock, ksUnlocked, ksFree,
             kemKeygen, pSealPass, pOpenPass, pSealTo, pOpenTo, pSealSigned, pOpenSigned,
@@ -45,12 +42,12 @@ public final class Aviary implements AutoCloseable {
             lcNew, lcAccept, lcAcceptSkipping, lcHeight, lcTip, lcValidators, lcSetTrust, lcSetMaxSkip, lcFree,
             treeNodeEncode, treeSpecError, treeBuild, treeChainIds, treeHeight, treeGenesis, treeTip, treePending, treeProduce,
             treeProve, treeVerify, treeSetTxSource, treeSetFinalized, treeFree;
-    private final MethodHandle nodeSetEventHook, nodeSnapshot, nodeRestore, nodeRestoreReplay, nodeNextNonce, nodeBlockAt, nodeSubmitTx, nodeSubmitKs,
+    private final NativeFunction nodeSetEventHook, nodeSnapshot, nodeRestore, nodeRestoreReplay, nodeNextNonce, nodeBlockAt, nodeSubmitTx, nodeSubmitKs,
             ksSign, ksPublicKey, ksHas, ksAddresses, ksLock,
             netNew, netAddPeer, netSetTxs, netStart, netOnGossip, netOnTimeout, netAdvance, netCommitted, netHeight,
             netPeerBanned, netReplayLog, netTip, netStateRoot, netBalance, netProve, netRecordH, netRecordNonceH, netProveRecordH, netFree, netDrainEvents, netSetEventHook, netMetrics,
             secIdentity, secInitiate, secAccept, secHandshake, secComplete, secOpen, secPeer, secEncrypt, secDecrypt, secFree;
-    private final MethodHandle hashH, encodedHeaderHashH, registrarEncode, dynPolicyEncode,
+    private final NativeFunction hashH, encodedHeaderHashH, registrarEncode, dynPolicyEncode,
             opRegisterH, opCloseH, opSetRegistrarsH, opDigestH, opSignH, opAddApprovalH,
             chainProposeSubchain, chainRegistryCounts, chainChildRecord, chainChildProof, childProofVerify,
             chainPendingAnchor, chainSubchainHopV2, subchainProofV2Encode, subchainProofV2Verify,
@@ -60,6 +57,7 @@ public final class Aviary implements AutoCloseable {
 
     public Aviary() {
         lib = SymbolLookup.libraryLookup(NativeLoader.resolve(), Arena.global());
+        releases   = NativeFunction.Releases.of(linker, lib);
         init       = h("aviary_init", FunctionDescriptor.of(JAVA_INT));
         version    = h("aviary_version", FunctionDescriptor.of(ADDRESS));
         backend    = h("aviary_crypto_backend_version", FunctionDescriptor.of(ADDRESS));
@@ -85,8 +83,6 @@ public final class Aviary implements AutoCloseable {
         ethAddr    = h("aviary_eth_address", FunctionDescriptor.of(RES, ADDRESS));
         btcAddr    = h("aviary_btc_address", FunctionDescriptor.of(RES, ADDRESS));
         solAddr    = h("aviary_sol_address", FunctionDescriptor.of(RES, ADDRESS));
-        bufFree    = h("aviary_buffer_free", FunctionDescriptor.ofVoid(ADDRESS));
-        strFree    = h("aviary_str_free", FunctionDescriptor.ofVoid(ADDRESS));
         ksNew      = h("aviary_keystore_new", FunctionDescriptor.of(ADDRESS, ADDRESS));
         ksAdd      = h("aviary_keystore_add_account", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS));
         ksReveal   = h("aviary_keystore_reveal", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
@@ -317,7 +313,7 @@ public final class Aviary implements AutoCloseable {
         treeSnapshot = h("aviary_chain_tree_snapshot", FunctionDescriptor.of(RES, ADDRESS));
         treeRestore = h("aviary_chain_tree_restore", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
         try { if ((int) init.invoke() != 0) throw new IllegalStateException("init failed"); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        catch (Throwable t) { throw failure(t); }
     }
 
     public record Account(byte[] secret, byte[] publicKey, byte[] address) {}
@@ -343,46 +339,43 @@ public final class Aviary implements AutoCloseable {
 
     /** A hybrid-KEM device keypair for the recipient-bound export tiers. */
     public PortableAccount hybridKemKeypair() {
-        try { return splitBlob(consume((MemorySegment) kemKeygen.invoke(arena.allocate(RES)))); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return splitBlob((byte[]) kemKeygen.invoke()); }
+        catch (Throwable t) { throw failure(t); }
     }
 
     /** Tier 1 - seal an account under a passphrase (ops=mem=0 -> SENSITIVE preset). */
     public byte[] sealAccountPassphrase(byte[] pub, byte[] secret, String passphrase, long ops, long mem) {
-        try { return consume((MemorySegment) pSealPass.invoke(arena.allocate(RES), seg(pub), (long) pub.length,
-                seg(secret), (long) secret.length, arena.allocateFrom(passphrase), ops, mem)); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return (byte[]) pSealPass.invoke(pub, (long) pub.length,
+                secret, (long) secret.length, passphrase, ops, mem); }
+        catch (Throwable t) { throw failure(t); }
     }
     public PortableAccount openAccountPassphrase(byte[] envelope, String passphrase) {
-        try { return splitBlob(consume((MemorySegment) pOpenPass.invoke(arena.allocate(RES),
-                seg(envelope), (long) envelope.length, arena.allocateFrom(passphrase)))); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return splitBlob((byte[]) pOpenPass.invoke(envelope, (long) envelope.length, passphrase)); }
+        catch (Throwable t) { throw failure(t); }
     }
 
     /** Tier 2 - recipient-bound (PQ): only the device's KEM secret opens it. */
     public byte[] sealAccountTo(byte[] pub, byte[] secret, byte[] recipientKemPublic) {
-        try { return consume((MemorySegment) pSealTo.invoke(arena.allocate(RES), seg(pub), (long) pub.length,
-                seg(secret), (long) secret.length, seg(recipientKemPublic), (long) recipientKemPublic.length)); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return (byte[]) pSealTo.invoke(pub, (long) pub.length,
+                secret, (long) secret.length, recipientKemPublic, (long) recipientKemPublic.length); }
+        catch (Throwable t) { throw failure(t); }
     }
     public PortableAccount openAccountTo(byte[] envelope, byte[] recipientKemSecret) {
-        try { return splitBlob(consume((MemorySegment) pOpenTo.invoke(arena.allocate(RES),
-                seg(envelope), (long) envelope.length, seg(recipientKemSecret), (long) recipientKemSecret.length))); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return splitBlob((byte[]) pOpenTo.invoke(envelope, (long) envelope.length, recipientKemSecret, (long) recipientKemSecret.length)); }
+        catch (Throwable t) { throw failure(t); }
     }
 
     /** Tier 3 - signed-recipient (Fortress-grade): recipient-bound + the receiver verifies the owner. */
     public byte[] sealAccountSignedTo(byte[] pub, byte[] secret, byte[] recipientKemPublic, byte[] senderSigSecret) {
-        try { return consume((MemorySegment) pSealSigned.invoke(arena.allocate(RES), seg(pub), (long) pub.length,
-                seg(secret), (long) secret.length, seg(recipientKemPublic), (long) recipientKemPublic.length,
-                seg(senderSigSecret), (long) senderSigSecret.length)); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return (byte[]) pSealSigned.invoke(pub, (long) pub.length,
+                secret, (long) secret.length, recipientKemPublic, (long) recipientKemPublic.length,
+                senderSigSecret, (long) senderSigSecret.length); }
+        catch (Throwable t) { throw failure(t); }
     }
     public PortableAccount openAccountSignedFrom(byte[] envelope, byte[] recipientKemSecret, byte[] senderSigPublic) {
-        try { return splitBlob(consume((MemorySegment) pOpenSigned.invoke(arena.allocate(RES),
-                seg(envelope), (long) envelope.length, seg(recipientKemSecret), (long) recipientKemSecret.length,
-                seg(senderSigPublic), (long) senderSigPublic.length))); }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return splitBlob((byte[]) pOpenSigned.invoke(envelope, (long) envelope.length, recipientKemSecret, (long) recipientKemSecret.length,
+                senderSigPublic, (long) senderSigPublic.length)); }
+        catch (Throwable t) { throw failure(t); }
     }
 
     // -- Threshold (FROST t-of-n) accounts --------------------------------------
@@ -392,7 +385,7 @@ public final class Aviary implements AutoCloseable {
 
     /** Deal a t-of-n account: n share cards, any t of which can sign. */
     public ShareCard[] createThresholdAccount(int n, int t) {
-        byte[] blob = consume((MemorySegment) invokeShort2(thCreate, (short) n, (short) t));
+        byte[] blob = invokeShort2(thCreate, (short) n, (short) t);
         int count = ((blob[0] & 0xFF) << 8) | (blob[1] & 0xFF);
         ShareCard[] cards = new ShareCard[count];
         int off = 2;
@@ -401,7 +394,7 @@ public final class Aviary implements AutoCloseable {
             off += 4;
             byte[] card = java.util.Arrays.copyOfRange(blob, off, off + len);
             off += len;
-            byte[] info = consume((MemorySegment) invokeResA(thInfo, card));
+            byte[] info = invokeResA(thInfo, card);
             int idx = ((info[0] & 0xFF) << 8) | (info[1] & 0xFF);
             cards[i] = new ShareCard(card, idx, java.util.Arrays.copyOfRange(info, 2, 34),
                                      java.util.Arrays.copyOfRange(info, 34, 66));
@@ -411,64 +404,67 @@ public final class Aviary implements AutoCloseable {
 
     /** Seal a share card for rest (ops=mem=0 -> SENSITIVE preset). */
     public byte[] sealShare(byte[] card, String passphrase, long ops, long mem) {
-        try { return consume((MemorySegment) thSeal.invoke(arena.allocate(RES), seg(card), (long) card.length,
-                arena.allocateFrom(passphrase), ops, mem)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) thSeal.invoke(card, (long) card.length,
+                passphrase, ops, mem); }
+        catch (Throwable e) { throw failure(e); }
     }
     public byte[] unsealShare(byte[] envelope, String passphrase) {
-        try { return consume((MemorySegment) thUnseal.invoke(arena.allocate(RES), seg(envelope), (long) envelope.length,
-                arena.allocateFrom(passphrase))); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) thUnseal.invoke(envelope, (long) envelope.length,
+                passphrase); }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** Round 1 for a card: [nonces 64][commitment 66]. Keep nonces; broadcast commitment. */
     public byte[] commit(byte[] card) {
-        try { return consume((MemorySegment) thCommit.invoke(arena.allocate(RES), seg(card), (long) card.length)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) thCommit.invoke(card, (long) card.length); }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** A two-round signing ceremony over a fixed message + roster. */
     public final class Ceremony implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
         Ceremony(byte[] groupPK, byte[] message, byte[][] commitments) {
             int total = 0; for (byte[] c : commitments) total += c.length;
             byte[] roster = new byte[total]; int o = 0;
             for (byte[] c : commitments) { System.arraycopy(c, 0, roster, o, c.length); o += c.length; }
+            MemorySegment raw;
             try {
-                h = (MemorySegment) thCerNew.invoke(seg(groupPK), seg(message), (long) message.length, seg(roster), (long) roster.length);
-            } catch (Throwable e) { throw new RuntimeException(e); }
-            if (h.address() == 0) throw new IllegalStateException("threshold ceremony creation failed");
+                raw = (MemorySegment) thCerNew.invoke(groupPK, message, (long) message.length, roster, (long) roster.length);
+            } catch (Throwable e) { throw failure(e); }
+            if (raw.address() == 0) throw new IllegalStateException("threshold ceremony creation failed");
+            owner = new NativeHandle(raw, thCerFree); h = owner.pointer();
         }
         /** Round 2 for a card using its round-1 nonces: a 32-byte share. */
         public byte[] sign(byte[] card, byte[] nonces) {
-            try { return consume((MemorySegment) thSign.invoke(arena.allocate(RES), h, seg(card), (long) card.length, seg(nonces))); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) thSign.invoke(h, card, (long) card.length, nonces); }
+            catch (Throwable e) { throw failure(e); }
         }
         /** Attribute a share to participant [id] (public share 32 B). */
         public boolean verifyShare(int id, byte[] publicShare, byte[] sigShare) {
-            try { return (int) thVerify.invoke(h, (short) id, seg(publicShare), seg(sigShare)) == 1; }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) thVerify.invoke(h, (short) id, publicShare, sigShare) == 1; }
+            catch (Throwable e) { throw failure(e); }
         }
         /** Aggregate (id -> 32-byte share) pairs into a 64-byte Ed25519 signature. */
         public byte[] aggregate(int[] ids, byte[][] sigShares) {
-            MemorySegment idSeg = arena.allocate(JAVA_SHORT, ids.length);
-            for (int i = 0; i < ids.length; i++) idSeg.setAtIndex(JAVA_SHORT, i, (short) ids[i]);
+            short[] idSeg = new short[ids.length];
+            for (int i = 0; i < ids.length; i++) idSeg[i] = (short) ids[i];
             byte[] flat = new byte[sigShares.length * 32]; int o = 0;
             for (byte[] s : sigShares) { System.arraycopy(s, 0, flat, o, 32); o += 32; }
-            try { return consume((MemorySegment) thAgg.invoke(arena.allocate(RES), h, idSeg, seg(flat), (long) ids.length)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) thAgg.invoke(h, idSeg, flat, (long) ids.length); }
+            catch (Throwable e) { throw failure(e); }
         }
-        @Override public void close() { try { thCerFree.invoke(h); } catch (Throwable ignored) {} }
+        @Override public void close() { owner.close(); }
     }
     public Ceremony newCeremony(byte[] groupPK, byte[] message, byte[][] commitments) {
         return new Ceremony(groupPK, message, commitments);
     }
 
-    private Object invokeShort2(MethodHandle mh, short a, short b) {
-        try { return mh.invoke(arena.allocate(RES), a, b); } catch (Throwable e) { throw new RuntimeException(e); }
+    private byte[] invokeShort2(NativeFunction mh, short a, short b) {
+        try { return (byte[]) mh.invoke(a, b); } catch (Throwable e) { throw failure(e); }
     }
-    private Object invokeResA(MethodHandle mh, byte[] a) {
-        try { return mh.invoke(arena.allocate(RES), seg(a), (long) a.length); } catch (Throwable e) { throw new RuntimeException(e); }
+    private byte[] invokeResA(NativeFunction mh, byte[] a) {
+        try { return (byte[]) mh.invoke(a, (long) a.length); } catch (Throwable e) { throw failure(e); }
     }
 
     // -- AssuranceProfile + SealedMempool ---------------------------------------
@@ -480,8 +476,8 @@ public final class Aviary implements AutoCloseable {
     /** Describe a posture: 1 = standard, 2 = hardened, 3 = fortress. */
     public AssuranceProfile describeAssurance(int level) {
         byte[] b;
-        try { b = consume((MemorySegment) asDescribe.invoke(arena.allocate(RES), (short) level)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { b = (byte[]) asDescribe.invoke((short) level); }
+        catch (Throwable e) { throw failure(e); }
         int n = b[4] & 0xFF;
         return new AssuranceProfile(b[0] == 1, b[1] == 1, b[2] == 1, b[3] == 1,
                                     java.util.Arrays.copyOfRange(b, 5, 5 + n));
@@ -489,32 +485,35 @@ public final class Aviary implements AutoCloseable {
 
     /** Encode a transaction from its fields (e.g. to seal into a SealedMempool). */
     public byte[] encodeTx(int version, long chainId, int sigAlgo, long fee, byte[] body, byte[] author, byte[] signature) {
-        try { return consume((MemorySegment) txEncode.invoke(arena.allocate(RES), (byte) version, chainId, (byte) sigAlgo, fee,
-                seg(body), (long) body.length, seg(author), (long) author.length, seg(signature), (long) signature.length)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) txEncode.invoke((byte) version, chainId, (byte) sigAlgo, fee,
+                body, (long) body.length, author, (long) author.length, signature, (long) signature.length); }
+        catch (Throwable e) { throw failure(e); }
     }
     /** Seal an encoded transaction to the proposer's hybrid-KEM public key. */
     public byte[] sealTx(byte[] txEncoded, byte[] proposerKemPublic) {
-        try { return consume((MemorySegment) smSeal.invoke(arena.allocate(RES), seg(txEncoded), (long) txEncoded.length,
-                seg(proposerKemPublic), (long) proposerKemPublic.length)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) smSeal.invoke(txEncoded, (long) txEncoded.length,
+                proposerKemPublic, (long) proposerKemPublic.length); }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** An encrypted mempool: submissions stay sealed to the proposer until reveal. */
     public final class SealedMempool implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
         SealedMempool(long capacity) {
-            try { h = (MemorySegment) smNew.invoke(capacity); } catch (Throwable e) { throw new RuntimeException(e); }
+            MemorySegment raw;
+            try { raw = (MemorySegment) smNew.invoke(capacity); } catch (Throwable e) { throw failure(e); }
+            owner = new NativeHandle(raw, smFree); h = owner.pointer();
         }
         public boolean add(byte[] sealedTx) {
-            try { return (int) smAdd.invoke(h, seg(sealedTx), (long) sealedTx.length) == 1; }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) smAdd.invoke(h, sealedTx, (long) sealedTx.length) == 1; }
+            catch (Throwable e) { throw failure(e); }
         }
-        public long size() { try { return (long) smSize.invoke(h); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public long size() { try { return (long) smSize.invoke(h); } catch (Throwable e) { throw failure(e); } }
         public byte[][] reveal(byte[] proposerKemSecret, long max) {
             byte[] blob;
-            try { blob = consume((MemorySegment) smReveal.invoke(arena.allocate(RES), h, seg(proposerKemSecret), (long) proposerKemSecret.length, max)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { blob = (byte[]) smReveal.invoke(h, proposerKemSecret, (long) proposerKemSecret.length, max); }
+            catch (Throwable e) { throw failure(e); }
             int count = ((blob[0] & 0xFF) << 24) | ((blob[1] & 0xFF) << 16) | ((blob[2] & 0xFF) << 8) | (blob[3] & 0xFF);
             byte[][] txs = new byte[count][]; int off = 4;
             for (int i = 0; i < count; i++) {
@@ -523,7 +522,7 @@ public final class Aviary implements AutoCloseable {
             }
             return txs;
         }
-        @Override public void close() { try { smFree.invoke(h); } catch (Throwable ignored) {} }
+        @Override public void close() { owner.close(); }
     }
     public SealedMempool newSealedMempool(long capacity) { return new SealedMempool(capacity); }
 
@@ -531,8 +530,8 @@ public final class Aviary implements AutoCloseable {
 
     /** A BBS issuer keypair (public 96 B, secret 32 B) - the chain's issuer identity. */
     public PortableAccount newBBSIssuer(byte[] keyMaterial) {
-        try { return splitBlob(consume((MemorySegment) bbsKeygen.invoke(arena.allocate(RES), seg(keyMaterial), (long) keyMaterial.length))); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return splitBlob((byte[]) bbsKeygen.invoke(keyMaterial, (long) keyMaterial.length)); }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** A membership policy. Its canonical {@code encoded} bytes drive the gate; its
@@ -546,54 +545,54 @@ public final class Aviary implements AutoCloseable {
         public CredentialPolicy(long chainId, byte[] issuerPublic, byte[] header, int attributeCount, int minTier, int mode) {
             try {
                 encoded = mode == 0
-                    ? consume((MemorySegment) credPolicyEncode.invoke(arena.allocate(RES), chainId,
-                        seg(issuerPublic), (long) issuerPublic.length, seg(header), (long) header.length, attributeCount, (byte) minTier))
-                    : consume((MemorySegment) credPolicyEncodeEx.invoke(arena.allocate(RES), chainId,
-                        seg(issuerPublic), (long) issuerPublic.length, seg(header), (long) header.length, attributeCount, (byte) minTier, (byte) mode));
-            } catch (Throwable e) { throw new RuntimeException(e); }
+                    ? (byte[]) credPolicyEncode.invoke(chainId,
+                        issuerPublic, (long) issuerPublic.length, header, (long) header.length, attributeCount, (byte) minTier)
+                    : (byte[]) credPolicyEncodeEx.invoke(chainId,
+                        issuerPublic, (long) issuerPublic.length, header, (long) header.length, attributeCount, (byte) minTier, (byte) mode);
+            } catch (Throwable e) { throw failure(e); }
         }
         public byte[] encoded() { return encoded; }
         /** The 32-byte commitment to commit into genesis. */
         /** The answer to an admission challenge wire from a peer holding credential under this policy. */
         public byte[] admissionAnswer(byte[] credential, byte[] wire) {
-            return call(admAnswer, seg(encoded), (long) encoded.length, seg(credential), (long) credential.length, seg(wire), (long) wire.length);
+            return call(admAnswer, encoded, (long) encoded.length, credential, (long) credential.length, wire, (long) wire.length);
         }
         public byte[] hash() {
-            try { return consume((MemorySegment) credPolicyHash.invoke(arena.allocate(RES), seg(encoded), (long) encoded.length)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) credPolicyHash.invoke(encoded, (long) encoded.length); }
+            catch (Throwable e) { throw failure(e); }
         }
         /** Issuer side: assemble + BBS-sign a credential (holder-secret blob). */
         public byte[] issue(byte[] issuerSecret, byte[] memberSecret, int tier, long notAfter, int issuerEpoch) {
-            try { return consume((MemorySegment) credIssue.invoke(arena.allocate(RES), seg(encoded), (long) encoded.length,
-                    seg(issuerSecret), (long) issuerSecret.length, seg(memberSecret), (long) memberSecret.length,
-                    (byte) tier, notAfter, issuerEpoch)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) credIssue.invoke(encoded, (long) encoded.length,
+                    issuerSecret, (long) issuerSecret.length, memberSecret, (long) memberSecret.length,
+                    (byte) tier, notAfter, issuerEpoch); }
+            catch (Throwable e) { throw failure(e); }
         }
         /** Holder side: an unlinkable presentation for (epoch, scope, challenge). */
         public byte[] present(byte[] credential, int epoch, String scope, byte[] challenge) {
-            try { return consume((MemorySegment) credPresent.invoke(arena.allocate(RES), seg(encoded), (long) encoded.length,
-                    seg(credential), (long) credential.length, epoch, arena.allocateFrom(scope), seg(challenge), (long) challenge.length)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) credPresent.invoke(encoded, (long) encoded.length,
+                    credential, (long) credential.length, epoch, scope, challenge, (long) challenge.length); }
+            catch (Throwable e) { throw failure(e); }
         }
 
         // -- Option B - pseudonymous --------------------------------------------
         /** Holder step 1: derive a nym seed and blind-commit it (holder-secret blob). */
         public byte[] membershipCommit(byte[] memberSecret) {
-            try { return consume((MemorySegment) membershipCommit.invoke(arena.allocate(RES), seg(encoded), (long) encoded.length,
-                    seg(memberSecret), (long) memberSecret.length)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) membershipCommit.invoke(encoded, (long) encoded.length,
+                    memberSecret, (long) memberSecret.length); }
+            catch (Throwable e) { throw failure(e); }
         }
         /** Issuer step 2: blind-sign the holder's commitment (never sees the seed). */
         public byte[] blindIssue(byte[] issuerSecret, byte[] commitment, int tier, long notAfter, int issuerEpoch) {
-            try { return consume((MemorySegment) blindIssue.invoke(arena.allocate(RES), seg(encoded), (long) encoded.length,
-                    seg(issuerSecret), (long) issuerSecret.length, seg(commitment), (long) commitment.length, (byte) tier, notAfter, issuerEpoch)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) blindIssue.invoke(encoded, (long) encoded.length,
+                    issuerSecret, (long) issuerSecret.length, commitment, (long) commitment.length, (byte) tier, notAfter, issuerEpoch); }
+            catch (Throwable e) { throw failure(e); }
         }
         /** Holder step 3: a per-epoch pseudonymous presentation. */
         public byte[] presentPseudonymous(byte[] credential, int epoch, String scope, byte[] challenge) {
-            try { return consume((MemorySegment) credPresentPseud.invoke(arena.allocate(RES), seg(encoded), (long) encoded.length,
-                    seg(credential), (long) credential.length, epoch, arena.allocateFrom(scope), seg(challenge), (long) challenge.length)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) credPresentPseud.invoke(encoded, (long) encoded.length,
+                    credential, (long) credential.length, epoch, scope, challenge, (long) challenge.length); }
+            catch (Throwable e) { throw failure(e); }
         }
     }
 
@@ -605,58 +604,60 @@ public final class Aviary implements AutoCloseable {
     }
     /** Holder step 3 (assemble): finalize the pseudonymous credential (holder-secret). */
     public byte[] finalizeMembership(byte[] membershipCommit, byte[] blindIssuance) {
-        try { return consume((MemorySegment) finalizeMembership.invoke(arena.allocate(RES),
-                seg(membershipCommit), (long) membershipCommit.length, seg(blindIssuance), (long) blindIssuance.length)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) finalizeMembership.invoke(membershipCommit, (long) membershipCommit.length, blindIssuance, (long) blindIssuance.length); }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** A verifier's admission gate (holds the issuer-epoch deny-list). */
     public final class CredentialGate implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
         CredentialGate(CredentialPolicy policy) {
-            try { h = (MemorySegment) credGateNew.invoke(seg(policy.encoded), (long) policy.encoded.length); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            MemorySegment raw;
+            try { raw = (MemorySegment) credGateNew.invoke(policy.encoded, (long) policy.encoded.length); }
+            catch (Throwable e) { throw failure(e); }
+            owner = new NativeHandle(raw, credGateFree); h = owner.pointer();
         }
         /** A fresh admission challenge for epoch: keep the nonce, send the wire message. */
         public AdmissionChallenge admissionChallenge(int epoch) {
             try {
-                byte[] b = consume((MemorySegment) admChallenge.invoke(arena.allocate(RES), epoch));
+                byte[] b = (byte[]) admChallenge.invoke(epoch);
                 return new AdmissionChallenge(java.util.Arrays.copyOfRange(b, 0, 32), java.util.Arrays.copyOfRange(b, 32, b.length));
-            } catch (Throwable t) { throw new RuntimeException(t); }
+            } catch (Throwable t) { throw failure(t); }
         }
         /** Whether presentation, answering the challenge whose nonce this gate issued, admits for epoch at now. */
         public boolean admissionGranted(int epoch, byte[] nonce, byte[] presentation, long now) {
-            try { return (int) admGranted.invoke(h, epoch, seg(nonce), (long) nonce.length, seg(presentation), (long) presentation.length, now) == 1; }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (int) admGranted.invoke(h, epoch, nonce, (long) nonce.length, presentation, (long) presentation.length, now) == 1; }
+            catch (Throwable t) { throw failure(t); }
         }
         /** Bulk revocation: refuse every credential issued in this epoch. */
         public void revokeIssuerEpoch(int epoch) {
-            try { credGateRevoke.invoke(h, epoch); } catch (Throwable e) { throw new RuntimeException(e); }
+            try { credGateRevoke.invoke(h, epoch); } catch (Throwable e) { throw failure(e); }
         }
         /** Admit? Runs the full checklist. Total - a malformed presentation is a quiet false. */
         public boolean admit(int epoch, String scope, byte[] challenge, byte[] presentation, long now) {
-            try { return (int) credGateAdmit.invoke(h, epoch, arena.allocateFrom(scope), seg(challenge), (long) challenge.length,
-                    seg(presentation), (long) presentation.length, now) == 1; }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) credGateAdmit.invoke(h, epoch, scope, challenge, (long) challenge.length,
+                    presentation, (long) presentation.length, now) == 1; }
+            catch (Throwable e) { throw failure(e); }
         }
         /** Option B: admit? Returns the 48-byte pseudonym on success, or null on reject. */
         public byte[] admitPseudonymous(int epoch, String scope, byte[] challenge, byte[] presentation, long now) {
             try {
-                byte[] nym = consume((MemorySegment) credGateAdmitPseud.invoke(arena.allocate(RES), h, epoch, arena.allocateFrom(scope),
-                        seg(challenge), (long) challenge.length, seg(presentation), (long) presentation.length, now));
+                byte[] nym = (byte[]) credGateAdmitPseud.invoke(h, epoch, scope,
+                        challenge, (long) challenge.length, presentation, (long) presentation.length, now);
                 return nym.length == 0 ? null : nym;
-            } catch (Throwable e) { throw new RuntimeException(e); }
+            } catch (Throwable e) { throw failure(e); }
         }
         /** section 6.2 targeted revocation of an exact pseudonym. */
         public void revokeNym(byte[] nym) {
-            try { credGateRevokeNym.invoke(h, seg(nym), (long) nym.length); } catch (Throwable e) { throw new RuntimeException(e); }
+            try { credGateRevokeNym.invoke(h, nym, (long) nym.length); } catch (Throwable e) { throw failure(e); }
         }
         /** section 6.3 Sybil cap: record an admitted nym; true if first this (epoch, scope). */
         public boolean noteAdmission(int epoch, String scope, byte[] nym) {
-            try { return (int) credGateNoteAdmission.invoke(h, epoch, arena.allocateFrom(scope), seg(nym), (long) nym.length) == 1; }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) credGateNoteAdmission.invoke(h, epoch, scope, nym, (long) nym.length) == 1; }
+            catch (Throwable e) { throw failure(e); }
         }
-        @Override public void close() { try { credGateFree.invoke(h); } catch (Throwable ignored) {} }
+        @Override public void close() { owner.close(); }
     }
     public CredentialGate newCredentialGate(CredentialPolicy policy) { return new CredentialGate(policy); }
 
@@ -664,8 +665,8 @@ public final class Aviary implements AutoCloseable {
 
     /** A validator BLS keypair (public 48 B, secret 32 B) from >= 32 B of key material. */
     public PortableAccount newBLSValidator(byte[] ikm) {
-        try { return splitBlob(consume((MemorySegment) blsKeygen.invoke(arena.allocate(RES), seg(ikm), (long) ikm.length))); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return splitBlob((byte[]) blsKeygen.invoke(ikm, (long) ikm.length)); }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** A declared mixture: engine / state model / proposer ids + component params. */
@@ -673,21 +674,21 @@ public final class Aviary implements AutoCloseable {
         final byte[] encoded;
         public Blueprint(String consensus, String stateModel, String proposer, byte[] params) {
             byte[] p = params == null ? new byte[0] : params;
-            try { encoded = consume((MemorySegment) bpEncode.invoke(arena.allocate(RES), arena.allocateFrom(consensus),
-                    arena.allocateFrom(stateModel), arena.allocateFrom(proposer == null ? "" : proposer), seg(p), (long) p.length)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { encoded = (byte[]) bpEncode.invoke(consensus,
+                    stateModel, proposer == null ? "" : proposer, p, (long) p.length); }
+            catch (Throwable e) { throw failure(e); }
         }
         public byte[] encoded() { return encoded; }
         public byte[] hash() {
-            try { return consume((MemorySegment) bpHash.invoke(arena.allocate(RES), seg(encoded), (long) encoded.length)); }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) bpHash.invoke(encoded, (long) encoded.length); }
+            catch (Throwable e) { throw failure(e); }
         }
     }
 
     private java.util.List<String> registryIds(int kind) {
         byte[] b;
-        try { b = consume((MemorySegment) registryIds.invoke(arena.allocate(RES), (byte) kind)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { b = (byte[]) registryIds.invoke((byte) kind); }
+        catch (Throwable e) { throw failure(e); }
         int n = ((b[0] & 0xFF) << 24) | ((b[1] & 0xFF) << 16) | ((b[2] & 0xFF) << 8) | (b[3] & 0xFF);
         var out = new java.util.ArrayList<String>(n); int off = 4;
         for (int i = 0; i < n; i++) {
@@ -705,82 +706,84 @@ public final class Aviary implements AutoCloseable {
                                byte[][] addrs, long[] balances, byte[][] validatorPks, long[] powers) {
         byte[] a = new byte[32 * addrs.length]; for (int i = 0; i < addrs.length; i++) System.arraycopy(addrs[i], 0, a, 32 * i, 32);
         byte[] k = new byte[48 * validatorPks.length]; for (int i = 0; i < validatorPks.length; i++) System.arraycopy(validatorPks[i], 0, k, 48 * i, 48);
-        try { return consume((MemorySegment) genesisBuild.invoke(arena.allocate(RES), chainId, timestamp, (short) assuranceLevel, (byte) stateModel,
-                seg(a), arena.allocateFrom(JAVA_LONG, balances), (long) addrs.length,
-                seg(k), arena.allocateFrom(JAVA_LONG, powers), (long) validatorPks.length)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) genesisBuild.invoke(chainId, timestamp, (short) assuranceLevel, (byte) stateModel,
+                a, balances, (long) addrs.length,
+                k, powers, (long) validatorPks.length); }
+        catch (Throwable e) { throw failure(e); }
     }
     /** Commit a mixture into a genesis (its hash changes: the mixture is chain identity). */
     public byte[] commitBlueprint(byte[] genesis, Blueprint b) {
-        try { return consume((MemorySegment) genesisCommitBp.invoke(arena.allocate(RES), seg(genesis), (long) genesis.length, seg(b.encoded), (long) b.encoded.length)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) genesisCommitBp.invoke(genesis, (long) genesis.length, b.encoded, (long) b.encoded.length); }
+        catch (Throwable e) { throw failure(e); }
     }
     public byte[] genesisHash(byte[] genesis) {
-        try { return consume((MemorySegment) genesisHash.invoke(arena.allocate(RES), seg(genesis), (long) genesis.length)); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (byte[]) genesisHash.invoke(genesis, (long) genesis.length); }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** An assembled node behind the uniform propose -> (seal | mine) -> submit flow. */
     public final class Chain implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
-        Chain(MemorySegment h) { this.h = h; }
-        public long height() { try { return (long) chainHeight.invoke(h); } catch (Throwable e) { throw new RuntimeException(e); } }
-        public byte[] blueprint() { try { return consume((MemorySegment) chainBlueprint.invoke(arena.allocate(RES), h)); } catch (Throwable e) { throw new RuntimeException(e); } }
-        public byte[] propose(long timestamp) { try { return consume((MemorySegment) chainPropose.invoke(arena.allocate(RES), h, timestamp)); } catch (Throwable e) { throw new RuntimeException(e); } }
+        Chain(MemorySegment raw) { owner = new NativeHandle(raw, chainFree); h = owner.pointer(); }
+        public long height() { try { return (long) chainHeight.invoke(h); } catch (Throwable e) { throw failure(e); } }
+        public byte[] blueprint() { try { return (byte[]) chainBlueprint.invoke(h); } catch (Throwable e) { throw failure(e); } }
+        public byte[] propose(long timestamp) { try { return (byte[]) chainPropose.invoke(h, timestamp); } catch (Throwable e) { throw failure(e); } }
         /** PoS / VRF justification; empty for engines that do not seal. */
-        public byte[] seal(byte[] block) { try { return consume((MemorySegment) chainSeal.invoke(arena.allocate(RES), h, seg(block), (long) block.length)); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public byte[] seal(byte[] block) { try { return (byte[]) chainSeal.invoke(h, block, (long) block.length); } catch (Throwable e) { throw failure(e); } }
         /** PoW: the solved block. */
-        public byte[] mine(byte[] block) { try { return consume((MemorySegment) chainMine.invoke(arena.allocate(RES), h, seg(block), (long) block.length)); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public byte[] mine(byte[] block) { try { return (byte[]) chainMine.invoke(h, block, (long) block.length); } catch (Throwable e) { throw failure(e); } }
         public boolean submit(byte[] block, byte[] justification) {
             byte[] j = justification == null ? new byte[0] : justification;
-            try { return (int) chainSubmit.invoke(h, seg(block), (long) block.length, seg(j), (long) j.length) == 1; }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) chainSubmit.invoke(h, block, (long) block.length, j, (long) j.length) == 1; }
+            catch (Throwable e) { throw failure(e); }
         }
         private long eventHandle;
         /** Buffered block events (block_finalized or block_rejected per submit) as a JSON array; empty while a hook is set. */
-        public String drainEvents() { return new String(consume(invokeRes(chainDrainEvents, h)), StandardCharsets.UTF_8); }
+        public String drainEvents() { return new String(invokeRes(chainDrainEvents, h), StandardCharsets.UTF_8); }
         /** Receives every block event as one JSON object, synchronously from the submit that caused it; null removes the hook. */
         public void setEventHook(java.util.function.Consumer<String> hook) { eventHandle = hookEvents(chainSetEventHook, h, eventHandle, hook); }
         /** Prometheus text: chain height, blocks finalized and rejected, transactions applied. */
-        public String metrics() { return new String(consume(invokeRes(chainMetrics, h)), StandardCharsets.UTF_8); }
+        public String metrics() { return new String(invokeRes(chainMetrics, h), StandardCharsets.UTF_8); }
         @Override public void close() {
+            if (!owner.isOpen()) return;
             eventHandle = hookEvents(chainSetEventHook, h, eventHandle, null);
-            try { chainFree.invoke(h); } catch (Throwable ignored) {}
+            owner.close();
         }
 
         // -- Subchains --
         /** Propose the next block on a PARENT chain, anchoring encoded anchors (ascending child id). Throws on an invalid anchor. */
         public byte[] proposeAnchored(long timestamp, byte[][] anchors) {
             byte[] blob = blobList(anchors);
-            try { return consume((MemorySegment) chainProposeAnchored.invoke(arena.allocate(RES), h, timestamp, seg(blob), (long) blob.length)); } catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (byte[]) chainProposeAnchored.invoke(h, timestamp, blob, (long) blob.length); } catch (Throwable e) { throw failure(e); }
         }
         /** BFT: this validator's precommit aggregated into a commit certificate (the justification for submit; what a parent anchors). */
-        public byte[] certify(byte[] block) { try { return consume((MemorySegment) chainCertify.invoke(arena.allocate(RES), h, seg(block), (long) block.length)); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public byte[] certify(byte[] block) { try { return (byte[]) chainCertify.invoke(h, block, (long) block.length); } catch (Throwable e) { throw failure(e); } }
         /** BFT: schedule a coordinated validator-set change (48-byte keys + powers); the next proposal announces it. */
         public boolean scheduleValidators(byte[][] pks, long[] powers) {
             byte[] k = new byte[48 * pks.length];
             for (int i = 0; i < pks.length; i++) System.arraycopy(pks[i], 0, k, 48 * i, 48);
-            try { return (int) chainScheduleValidators.invoke(h, seg(k), arena.allocateFrom(JAVA_LONG, powers), (long) pks.length) == 1; }
-            catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) chainScheduleValidators.invoke(h, k, powers, (long) pks.length) == 1; }
+            catch (Throwable e) { throw failure(e); }
         }
         /** BFT: the validator set in force for the next block. */
         public java.util.List<ValidatorEntry> validators() {
-            try { return decodeValidatorSet(consume((MemorySegment) chainValidatorsH.invoke(arena.allocate(RES), h))); } catch (Throwable e) { throw new RuntimeException(e); }
+            try { return decodeValidatorSet((byte[]) chainValidatorsH.invoke(h)); } catch (Throwable e) { throw failure(e); }
         }
         /** A parent's last anchored header for a child. */
-        public byte[] childTip(long childChainId) { try { return consume((MemorySegment) chainChildTip.invoke(arena.allocate(RES), h, childChainId)); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public byte[] childTip(long childChainId) { try { return (byte[]) chainChildTip.invoke(h, childChainId); } catch (Throwable e) { throw failure(e); } }
         /** A proof hop from this parent's current registry into a child. */
-        public byte[] subchainHop(long childChainId) { try { return consume((MemorySegment) chainSubchainHop.invoke(arena.allocate(RES), h, childChainId)); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public byte[] subchainHop(long childChainId) { try { return (byte[]) chainSubchainHop.invoke(h, childChainId); } catch (Throwable e) { throw failure(e); } }
         /** State-inclusion proof for a 32-byte address on this account-model chain. */
-        public byte[] proveAccount(byte[] address) { try { return consume((MemorySegment) chainProveAccount.invoke(arena.allocate(RES), h, seg(address))); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public byte[] proveAccount(byte[] address) { try { return (byte[]) chainProveAccount.invoke(h, address); } catch (Throwable e) { throw failure(e); } }
         /** The chain id this chain runs. */
-        public long chainId() { try { return (long) chainChainId.invoke(h); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public long chainId() { try { return (long) chainChainId.invoke(h); } catch (Throwable e) { throw failure(e); } }
         /** The committed 32 byte state root. */
         public byte[] stateRoot() { return call(chainStateRoot, h); }
         /** Queues a signed, encoded transaction for the next proposal, validated against the chain and the earlier queued ones; returns the txid. */
-        public byte[] addTx(byte[] tx) { return call(chainAddTx, h, seg(tx), (long) tx.length); }
+        public byte[] addTx(byte[] tx) { return call(chainAddTx, h, tx, (long) tx.length); }
         /** Transactions waiting for the next proposal. */
-        public long pendingCount() { try { return (long) chainPendingCount.invoke(h); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public long pendingCount() { try { return (long) chainPendingCount.invoke(h); } catch (Throwable e) { throw failure(e); } }
         /** Signs a record write with a 64 byte Ed25519 secret (nonce from the chain) and queues it; returns the txid. */
         public byte[] write(byte[] secret, byte[] key, RecordOp op, byte[] value) {
             byte[] author = addressOf(java.util.Arrays.copyOfRange(secret, 32, 64));
@@ -792,24 +795,26 @@ public final class Aviary implements AutoCloseable {
         }
         /** The committed record at key, or null when none exists (record model chains only). */
         public RecordEntry record(byte[] key) {
-            try { return decodeRecord(call(chainRecord, h, seg(key)), false).entry(); }
+            try { return decodeRecord(call(chainRecord, h, key), false).entry(); }
             catch (RuntimeException e) { if (String.valueOf(e.getMessage()).contains("no such record")) return null; throw e; }
         }
         /** The next nonce an author must use on this record chain, counting queued writes. */
-        public long recordNonce(byte[] address) { try { return (long) chainRecordNonce.invoke(h, seg(address)); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public long recordNonce(byte[] address) { try { return (long) chainRecordNonce.invoke(h, address); } catch (Throwable e) { throw failure(e); } }
         /** A state inclusion proof for the record at key; verify with verifyStateProof(stateRoot(), proof). */
-        public byte[] proveRecord(byte[] key) { return call(chainProveRecord, h, seg(key)); }
+        public byte[] proveRecord(byte[] key) { return call(chainProveRecord, h, key); }
 
         /** Propose the next block on a parent with a dynamic policy: anchors (ascending child id) and signed registry operations, applied operations first. Throws with the reason on an invalid anchor or operation. */
         public byte[] proposeSubchain(long timestamp, byte[][] anchors, byte[][] ops) {
             byte[] a = optionalList(anchors), o = optionalList(ops);
-            return call(chainProposeSubchain, h, timestamp, seg(a), (long) a.length, seg(o), (long) o.length);
+            return call(chainProposeSubchain, h, timestamp, a, (long) a.length, o, (long) o.length);
         }
         /** The dynamic registry's record count, open count and authority epoch, or null when this chain has no dynamic policy. */
         public RegistryCounts registryCounts() {
-            MemorySegment c = arena.allocate(JAVA_INT, 3);
-            try { if ((int) chainRegistryCounts.invoke(h, c, c.asSlice(4), c.asSlice(8)) != 1) return null; } catch (Throwable e) { throw new RuntimeException(e); }
-            return new RegistryCounts(Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 0)), Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 1)), Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 2)));
+            try (Arena call = Arena.ofConfined()) {
+                MemorySegment c = call.allocate(JAVA_INT, 3);
+                if ((int) chainRegistryCounts.invoke(h, c, c.asSlice(4), c.asSlice(8)) != 1) return null;
+                return new RegistryCounts(Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 0)), Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 1)), Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 2)));
+            } catch (Throwable e) { throw failure(e); }
         }
         /** The current record of a child; throws when this chain has no dynamic policy or the child was never registered. */
         public ChildRecord childRecord(long childChainId) { return decodeChildRecord(call(chainChildRecord, h, childChainId)); }
@@ -823,19 +828,21 @@ public final class Aviary implements AutoCloseable {
         /** Everything this chain needs to resume: ledger, tip receipts, consensus state and the archive when enabled. Holds no secret key; queued transactions are not included. */
         public byte[] snapshot() { return call(chainSnapshotH, h); }
         /** Keep every block committed from now on with its certificate (and so in snapshots). False when the engine is not BFT. */
-        public boolean enableArchive() { try { return (int) chainArchiveEnable.invoke(h) == 1; } catch (Throwable e) { throw new RuntimeException(e); } }
+        public boolean enableArchive() { try { return (int) chainArchiveEnable.invoke(h) == 1; } catch (Throwable e) { throw failure(e); } }
         /** The archived height range, or null when the archive holds no block. */
         public ArchiveRange archiveRange() {
-            MemorySegment r = arena.allocate(JAVA_LONG, 2);
-            try { if ((int) chainArchiveRange.invoke(h, r, r.asSlice(8)) != 1) return null; } catch (Throwable e) { throw new RuntimeException(e); }
-            return new ArchiveRange(r.getAtIndex(JAVA_LONG, 0), r.getAtIndex(JAVA_LONG, 1));
+            try (Arena call = Arena.ofConfined()) {
+                MemorySegment r = call.allocate(JAVA_LONG, 2);
+                if ((int) chainArchiveRange.invoke(h, r, r.asSlice(8)) != 1) return null;
+                return new ArchiveRange(r.getAtIndex(JAVA_LONG, 0), r.getAtIndex(JAVA_LONG, 1));
+            } catch (Throwable e) { throw failure(e); }
         }
         /** The archived encoded block at a height; throws when absent. */
         public byte[] archivedBlock(long height) { return call(chainArchivedBlock, h, height); }
         /** The commit certificate that finalized the archived block at a height. */
         public byte[] archivedCertificate(long height) { return call(chainArchivedCert, h, height); }
         /** Drop archived blocks below a height; returns how many were dropped. */
-        public long pruneArchive(long height) { try { return (long) chainArchivePrune.invoke(h, height); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public long pruneArchive(long height) { try { return (long) chainArchivePrune.invoke(h, height); } catch (Throwable e) { throw failure(e); } }
     }
 
     /** The canonical ValidatorSet encoding: [count]([len][pk][power u64])x. */
@@ -860,23 +867,26 @@ public final class Aviary implements AutoCloseable {
      *  and the signers hold more than the trust level (default 1/3) of the set the client already
      *  trusts; syncTo bisects when the overlap is too thin. */
     public final class LightClient implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
         LightClient(long chainId, java.util.List<ValidatorEntry> validators, byte[] trustedHeader) {
             byte[] vs = encodeValidatorSet(validators);
-            try { h = (MemorySegment) lcNew.invoke(chainId, seg(vs), (long) vs.length, seg(trustedHeader), (long) trustedHeader.length); } catch (Throwable e) { throw new RuntimeException(e); }
-            if (h.address() == 0) throw new IllegalArgumentException("light client: malformed validator set or header");
+            MemorySegment raw;
+            try { raw = (MemorySegment) lcNew.invoke(chainId, vs, (long) vs.length, trustedHeader, (long) trustedHeader.length); } catch (Throwable e) { throw failure(e); }
+            if (raw.address() == 0) throw new IllegalArgumentException("light client: malformed validator set or header");
+            owner = new NativeHandle(raw, lcFree); h = owner.pointer();
         }
-        public long height() { try { return (long) lcHeight.invoke(h); } catch (Throwable e) { throw new RuntimeException(e); } }
-        public byte[] tip() { try { return consume((MemorySegment) lcTip.invoke(arena.allocate(RES), h)); } catch (Throwable e) { throw new RuntimeException(e); } }
-        public java.util.List<ValidatorEntry> validators() { try { return decodeValidatorSet(consume((MemorySegment) lcValidators.invoke(arena.allocate(RES), h))); } catch (Throwable e) { throw new RuntimeException(e); } }
-        public void setTrustLevel(int numerator, int denominator) { try { lcSetTrust.invoke(h, numerator, denominator); } catch (Throwable e) { throw new RuntimeException(e); } }
-        public void setMaxSkip(long blocks) { try { lcSetMaxSkip.invoke(h, blocks); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public long height() { try { return (long) lcHeight.invoke(h); } catch (Throwable e) { throw failure(e); } }
+        public byte[] tip() { try { return (byte[]) lcTip.invoke(h); } catch (Throwable e) { throw failure(e); } }
+        public java.util.List<ValidatorEntry> validators() { try { return decodeValidatorSet((byte[]) lcValidators.invoke(h)); } catch (Throwable e) { throw failure(e); } }
+        public void setTrustLevel(int numerator, int denominator) { try { lcSetTrust.invoke(h, numerator, denominator); } catch (Throwable e) { throw failure(e); } }
+        public void setMaxSkip(long blocks) { try { lcSetMaxSkip.invoke(h, blocks); } catch (Throwable e) { throw failure(e); } }
         public boolean accept(byte[] header, byte[] certificate) {
-            try { return (int) lcAccept.invoke(h, seg(header), (long) header.length, seg(certificate), (long) certificate.length) == 1; } catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) lcAccept.invoke(h, header, (long) header.length, certificate, (long) certificate.length) == 1; } catch (Throwable e) { throw failure(e); }
         }
         public int acceptSkipping(Checkpoint cp) {
             byte[] vs = encodeValidatorSet(cp.validators());
-            try { return (int) lcAcceptSkipping.invoke(h, seg(cp.header()), (long) cp.header().length, seg(cp.certificate()), (long) cp.certificate().length, seg(vs), (long) vs.length); } catch (Throwable e) { throw new RuntimeException(e); }
+            try { return (int) lcAcceptSkipping.invoke(h, cp.header(), (long) cp.header().length, cp.certificate(), (long) cp.certificate().length, vs, (long) vs.length); } catch (Throwable e) { throw failure(e); }
         }
         /** Bisection: fetch(height) -> checkpoint or null. Throws on a hard refusal / missing checkpoint. */
         public void syncTo(Checkpoint target, long targetHeight, java.util.function.LongFunction<Checkpoint> fetch) {
@@ -895,7 +905,7 @@ public final class Aviary implements AutoCloseable {
                 stack.push(new Object[]{m, mid});
             }
         }
-        @Override public void close() { try { lcFree.invoke(h); } catch (Throwable ignored) {} }
+        @Override public void close() { owner.close(); }
     }
     public LightClient newLightClient(long chainId, java.util.List<ValidatorEntry> validators, byte[] trustedHeader) { return new LightClient(chainId, validators, trustedHeader); }
 
@@ -920,26 +930,31 @@ public final class Aviary implements AutoCloseable {
         if (n.validatorSecrets != null) for (int i = 0; i < n.validatorPks.length; i++) if (n.validatorSecrets[i] != null) System.arraycopy(n.validatorSecrets[i], 0, secrets, 32 * i, 32);
         byte[][] kids = new byte[n.children.size()][]; for (int i = 0; i < kids.length; i++) kids[i] = encodeTreeNode(n.children.get(i));
         byte[] blob = blobList(kids);
-        return call(treeNodeEncode, n.chainId, seg(bp), (long) bp.length, (short) n.assuranceLevel, seg(addrs), arena.allocateFrom(JAVA_LONG, n.balances), (long) n.accountAddrs.length,
-                seg(pks), seg(secrets), arena.allocateFrom(JAVA_LONG, n.powers), (long) n.validatorPks.length, (short) n.maxAnchorsPerBlock, (short) n.maxHeadersPerAnchor, seg(blob), (long) blob.length);
+        return call(treeNodeEncode, n.chainId, bp, (long) bp.length, (short) n.assuranceLevel, addrs, n.balances, (long) n.accountAddrs.length,
+                pks, secrets, n.powers, (long) n.validatorPks.length, (short) n.maxAnchorsPerBlock, (short) n.maxHeadersPerAnchor, blob, (long) blob.length);
     }
     /** Why a spec is structurally invalid ("" = valid). */
-    public String chainTreeSpecError(byte[] spec) { return new String(call(treeSpecError, seg(spec), (long) spec.length)); }
+    public String chainTreeSpecError(byte[] spec) { return new String(call(treeSpecError, spec, (long) spec.length)); }
 
     private static final java.util.Map<Long, ChainTree> TREES = new java.util.concurrent.ConcurrentHashMap<>();
     @SuppressWarnings("unused")
     private static void treeFinalizedUpcall(MemorySegment ctx, long chainId, MemorySegment block, long len) {
-        ChainTree t = TREES.get(ctx.address()); if (t != null && t.onFinalized != null) t.onFinalized.accept(chainId, block.reinterpret(len).toArray(JAVA_BYTE));
+        ChainTree t = TREES.get(ctx.address());
+        if (t == null || t.onFinalized == null) return;
+        try { t.onFinalized.accept(chainId, block.reinterpret(len).toArray(JAVA_BYTE)); } catch (Throwable e) { callbackFailed(e); }
     }
     @SuppressWarnings("unused")
     private static int treeTxSourceUpcall(MemorySegment ctx, long chainId, long ts, MemorySegment out, long cap, MemorySegment outLen) {
         ChainTree t = TREES.get(ctx.address()); if (t == null || t.txSource == null) return 0;
-        byte[][] txs = t.txSource.apply(chainId, ts); byte[] blob = blobList(txs == null ? new byte[0][] : txs);
+        byte[] blob;
+        try { byte[][] txs = t.txSource.apply(chainId, ts); blob = blobList(txs == null ? new byte[0][] : txs); }
+        catch (Throwable e) { callbackFailed(e); return 0; }
         if (blob.length > cap) return 0;
         MemorySegment.copy(blob, 0, out.reinterpret(cap), JAVA_BYTE, 0, blob.length); outLen.reinterpret(8).set(JAVA_LONG, 0, (long) blob.length); return 1;
     }
     /** A built family driven in-process: produce() anchors children upward; proveAccount() proves any descendant from the root. */
     public final class ChainTree implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h; private final long handle;
         public java.util.function.BiConsumer<Long, byte[]> onFinalized;
         public java.util.function.BiFunction<Long, Long, byte[][]> txSource;
@@ -947,14 +962,18 @@ public final class Aviary implements AutoCloseable {
             byte[] spec = encodeTreeNode(root);
             String err = chainTreeSpecError(spec);
             if (!err.isEmpty()) throw new IllegalArgumentException("chain tree: " + err);
-            try { h = (MemorySegment) treeBuild.invoke(seg(spec), (long) spec.length); } catch (Throwable e) { throw new RuntimeException(e); }
-            if (h.address() == 0) throw new IllegalArgumentException("chain tree: build rejected (unknown mixture or posture-forbidden engine)");
+            MemorySegment raw;
+            try { raw = (MemorySegment) treeBuild.invoke(spec, (long) spec.length); } catch (Throwable e) { throw failure(e); }
+            if (raw.address() == 0) throw new IllegalArgumentException("chain tree: build rejected (unknown mixture or posture-forbidden engine)");
+            owner = new NativeHandle(raw, treeFree); h = owner.pointer();
             handle = attachHooks();
         }
         ChainTree(TreeNode root, byte[] snapshot) {
             byte[] spec = encodeTreeNode(root);
-            try { h = (MemorySegment) treeRestore.invoke(seg(spec), (long) spec.length, seg(snapshot), (long) snapshot.length); } catch (Throwable e) { throw new RuntimeException(e); }
-            if (h.address() == 0) throw new IllegalArgumentException("chain tree: restore refused (another family, or a malformed snapshot)");
+            MemorySegment raw;
+            try { raw = (MemorySegment) treeRestore.invoke(spec, (long) spec.length, snapshot, (long) snapshot.length); } catch (Throwable e) { throw failure(e); }
+            if (raw.address() == 0) throw new IllegalArgumentException("chain tree: restore refused (another family, or a malformed snapshot)");
+            owner = new NativeHandle(raw, treeFree); h = owner.pointer();
             handle = attachHooks();
         }
         private long attachHooks() {
@@ -963,20 +982,20 @@ public final class Aviary implements AutoCloseable {
                     FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
             MemorySegment tx = upcall("treeTxSourceUpcall", java.lang.invoke.MethodType.methodType(int.class, MemorySegment.class, long.class, long.class, MemorySegment.class, long.class, MemorySegment.class),
                     FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS));
-            try { treeSetFinalized.invoke(h, fin, MemorySegment.ofAddress(handle)); treeSetTxSource.invoke(h, tx, MemorySegment.ofAddress(handle)); } catch (Throwable e) { throw new RuntimeException(e); }
+            try { treeSetFinalized.invoke(h, fin, MemorySegment.ofAddress(handle)); treeSetTxSource.invoke(h, tx, MemorySegment.ofAddress(handle)); } catch (Throwable e) { throw failure(e); }
             return handle;
         }
         public long[] chainIds() { byte[] b = call(treeChainIds, h); java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(b); int n = bb.getInt(); long[] out = new long[n]; for (int i = 0; i < n; i++) out[i] = bb.getLong(); return out; }
-        public long height(long chainId) { try { return (long) treeHeight.invoke(h, chainId); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public long height(long chainId) { try { return (long) treeHeight.invoke(h, chainId); } catch (Throwable e) { throw failure(e); } }
         public byte[] genesis(long chainId) { return call(treeGenesis, h, chainId); }
         public byte[] tip(long chainId) { return call(treeTip, h, chainId); }
-        public int pendingAnchors(long chainId) { try { return (int) treePending.invoke(h, chainId); } catch (Throwable e) { throw new RuntimeException(e); } }
+        public int pendingAnchors(long chainId) { try { return (int) treePending.invoke(h, chainId); } catch (Throwable e) { throw failure(e); } }
         public byte[] produce(long chainId, long timestamp) { return call(treeProduce, h, chainId, timestamp); }
-        public byte[] proveAccount(long chainId, byte[] address) { return call(treeProve, h, chainId, seg(address)); }
-        public boolean verify(byte[] proof) { try { return (int) treeVerify.invoke(h, seg(proof), (long) proof.length) == 1; } catch (Throwable e) { throw new RuntimeException(e); } }
+        public byte[] proveAccount(long chainId, byte[] address) { return call(treeProve, h, chainId, address); }
+        public boolean verify(byte[] proof) { try { return (int) treeVerify.invoke(h, proof, (long) proof.length) == 1; } catch (Throwable e) { throw failure(e); } }
         /** The whole family as one blob: every node's chain snapshot. Holds no secret key. */
         public byte[] snapshot() { return call(treeSnapshot, h); }
-        @Override public void close() { try { treeFree.invoke(h); } catch (Throwable ignored) {} TREES.remove(handle); }
+        @Override public void close() { owner.close(); TREES.remove(handle); }
     }
     public ChainTree buildChainTree(TreeNode root) { return new ChainTree(root); }
     /** Rebuild a family from the SAME root node it was built from and a ChainTree snapshot. Hooks are not restored; set them again. */
@@ -994,43 +1013,41 @@ public final class Aviary implements AutoCloseable {
         for (byte[] it : items) b.putInt(it.length).put(it);
         return b.array();
     }
-    private byte[] call(MethodHandle mh, Object... args) {
-        Object[] all = new Object[args.length + 1];
-        all[0] = arena.allocate(RES); System.arraycopy(args, 0, all, 1, args.length);
-        try { return consume((MemorySegment) mh.invokeWithArguments(all)); } catch (Throwable e) { throw new RuntimeException(e); }
+    private byte[] call(NativeFunction mh, Object... args) {
+        try { return (byte[]) mh.invoke(args); } catch (Throwable e) { throw failure(e); }
     }
     /** A genesis's genesis HEADER - the identity a parent registers a child by. */
-    public byte[] genesisHeader(byte[] genesis) { return call(genesisHeaderH, seg(genesis), (long) genesis.length); }
+    public byte[] genesisHeader(byte[] genesis) { return call(genesisHeaderH, genesis, (long) genesis.length); }
     /** Encode a child registration (48-byte BLS keys; maxDepth = the child's own subtree depth, 0 = leaf). */
     public byte[] encodeChildRegistration(long chainId, byte[] genesisHeader, byte[][] validatorPks, long[] powers, int maxDepth) {
         byte[] k = new byte[48 * validatorPks.length];
         for (int i = 0; i < validatorPks.length; i++) System.arraycopy(validatorPks[i], 0, k, 48 * i, 48);
-        return call(childRegEncode, chainId, seg(genesisHeader), (long) genesisHeader.length, seg(k), arena.allocateFrom(JAVA_LONG, powers), (long) validatorPks.length, (byte) maxDepth);
+        return call(childRegEncode, chainId, genesisHeader, (long) genesisHeader.length, k, powers, (long) validatorPks.length, (byte) maxDepth);
     }
     /** Encode a parent's subchain policy from encoded registrations (ascending, unique chain ids). 0 = unlimited. */
     public byte[] encodeSubchainPolicy(int maxChildren, int maxDepth, int maxAnchorsPerBlock, int maxHeadersPerAnchor, byte[][] registrations) {
         byte[] blob = blobList(registrations);
-        return call(subchainPolicyEncode, (short) maxChildren, (byte) maxDepth, (short) maxAnchorsPerBlock, (short) maxHeadersPerAnchor, seg(blob), (long) blob.length);
+        return call(subchainPolicyEncode, (short) maxChildren, (byte) maxDepth, (short) maxAnchorsPerBlock, (short) maxHeadersPerAnchor, blob, (long) blob.length);
     }
     /** Commit a policy into a genesis (this chain becomes a PARENT; its hash changes). Throws on an invalid policy. */
-    public byte[] commitSubchainPolicy(byte[] genesis, byte[] policy) { return call(genesisCommitSubchains, seg(genesis), (long) genesis.length, seg(policy), (long) policy.length); }
+    public byte[] commitSubchainPolicy(byte[] genesis, byte[] policy) { return call(genesisCommitSubchains, genesis, (long) genesis.length, policy, (long) policy.length); }
     /** Bind a child genesis to its parent (id + 32-byte parent genesis hash); the child can never be re-parented. */
-    public byte[] commitParentBinding(byte[] genesis, long parentChainId, byte[] parentGenesisHash) { return call(genesisCommitBinding, seg(genesis), (long) genesis.length, parentChainId, seg(parentGenesisHash)); }
-    public byte[] blockHeader(byte[] block) { return call(blockHeaderH, seg(block), (long) block.length); }
+    public byte[] commitParentBinding(byte[] genesis, long parentChainId, byte[] parentGenesisHash) { return call(genesisCommitBinding, genesis, (long) genesis.length, parentChainId, parentGenesisHash); }
+    public byte[] blockHeader(byte[] block) { return call(blockHeaderH, block, (long) block.length); }
     /** A header's 32-byte subchain root (zero below version 3). */
-    public byte[] headerSubchainRoot(byte[] header) { return call(headerSubchainRootH, seg(header), (long) header.length); }
-    public byte[] certifiedHeader(byte[] header, byte[] certificate) { return call(certifiedHeaderEncode, seg(header), (long) header.length, seg(certificate), (long) certificate.length); }
+    public byte[] headerSubchainRoot(byte[] header) { return call(headerSubchainRootH, header, (long) header.length); }
+    public byte[] certifiedHeader(byte[] header, byte[] certificate) { return call(certifiedHeaderEncode, header, (long) header.length, certificate, (long) certificate.length); }
     /** An anchor: one child's CONSECUTIVE certified headers. */
-    public byte[] encodeAnchor(long childChainId, byte[][] certifiedHeaders) { byte[] blob = blobList(certifiedHeaders); return call(anchorEncode, childChainId, seg(blob), (long) blob.length); }
+    public byte[] encodeAnchor(long childChainId, byte[][] certifiedHeaders) { byte[] blob = blobList(certifiedHeaders); return call(anchorEncode, childChainId, blob, (long) blob.length); }
     /** A cross-chain proof: hops (parent -> ... -> the chain holding the entry) + that chain's state proof. */
-    public byte[] encodeSubchainProof(byte[][] hops, byte[] stateProof) { byte[] blob = blobList(hops); return call(subchainProofEncode, seg(blob), (long) blob.length, seg(stateProof), (long) stateProof.length); }
+    public byte[] encodeSubchainProof(byte[][] hops, byte[] stateProof) { byte[] blob = blobList(hops); return call(subchainProofEncode, blob, (long) blob.length, stateProof, (long) stateProof.length); }
     /** Whether the proof is committed under the parent's 32-byte subchain root all the way down and its state proof holds. */
     public boolean verifySubchainProof(byte[] parentSubchainRoot, byte[] proof) {
         if (parentSubchainRoot.length != 32) return false;
-        try { return (int) subchainProofVerify.invoke(seg(parentSubchainRoot), seg(proof), (long) proof.length) == 1; } catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (int) subchainProofVerify.invoke(parentSubchainRoot, proof, (long) proof.length) == 1; } catch (Throwable e) { throw failure(e); }
     }
     /** BLAKE3-256 of a message (32 bytes). */
-    public byte[] hash(byte[] message) { return call(hashH, seg(message), (long) message.length); }
+    public byte[] hash(byte[] message) { return call(hashH, message, (long) message.length); }
 
     /** Signature schemes a registrar key may use (the transaction schemes). */
     public static final int SIG_ED25519 = 1, SIG_HYBRID = 2, SIG_SLH_DSA = 4;
@@ -1069,7 +1086,7 @@ public final class Aviary implements AutoCloseable {
     }
     static byte[] optionalList(byte[][] items) { return items == null || items.length == 0 ? new byte[0] : blobList(items); }
     /** Canonically encode one registrar. */
-    public byte[] encodeRegistrar(Registrar r) { return call(registrarEncode, (byte) r.sigAlgo(), seg(r.publicKey()), (long) r.publicKey().length); }
+    public byte[] encodeRegistrar(Registrar r) { return call(registrarEncode, (byte) r.sigAlgo(), r.publicKey(), (long) r.publicKey().length); }
     private byte[] encodeRegistrars(java.util.List<Registrar> registrars) {
         byte[][] items = new byte[registrars.size()][];
         for (int i = 0; i < items.length; i++) items[i] = encodeRegistrar(registrars.get(i));
@@ -1079,42 +1096,42 @@ public final class Aviary implements AutoCloseable {
     public byte[] encodeDynamicSubchainPolicy(DynamicSubchainPolicy p) {
         byte[] regs = encodeRegistrars(p.registrars), kids = optionalList(p.registrations);
         return call(dynPolicyEncode, (byte) p.maxDepth, (int) p.maxChildren, (short) p.maxAnchorsPerBlock, (short) p.maxHeadersPerAnchor,
-                (short) p.maxOpsPerBlock, (byte) p.threshold, seg(regs), (long) regs.length, seg(kids), (long) kids.length);
+                (short) p.maxOpsPerBlock, (byte) p.threshold, regs, (long) regs.length, kids, (long) kids.length);
     }
     /** The canonical 32 byte hash of an encoded header of any version (what a record's tipHash and genesisHeaderHash hold). */
-    public byte[] encodedHeaderHash(byte[] header) { return call(encodedHeaderHashH, seg(header), (long) header.length); }
+    public byte[] encodedHeaderHash(byte[] header) { return call(encodedHeaderHashH, header, (long) header.length); }
     /** An UNSIGNED operation registering a child (an encoded child registration), valid in authorityEpoch up to parent height validUntil (0 = no expiry). */
     public byte[] opRegister(long authorityEpoch, long validUntil, byte[] registration) {
-        return call(opRegisterH, (int) authorityEpoch, validUntil, seg(registration), (long) registration.length);
+        return call(opRegisterH, (int) authorityEpoch, validUntil, registration, (long) registration.length);
     }
     /** An UNSIGNED operation closing a child at its recorded tip (height and 32 byte header hash, as childRecord reports them). */
     public byte[] opClose(long authorityEpoch, long validUntil, long chainId, long finalHeight, byte[] finalTipHash) {
         if (finalTipHash.length != 32) throw new IllegalArgumentException("operation: final tip hash must be 32 bytes");
-        return call(opCloseH, (int) authorityEpoch, validUntil, chainId, finalHeight, seg(finalTipHash));
+        return call(opCloseH, (int) authorityEpoch, validUntil, chainId, finalHeight, finalTipHash);
     }
     /** An UNSIGNED operation replacing the registrar set; applying it increments the authority epoch, voiding every operation signed for the old one. */
     public byte[] opSetRegistrars(long authorityEpoch, long validUntil, int threshold, java.util.List<Registrar> registrars) {
         byte[] regs = encodeRegistrars(registrars);
-        return call(opSetRegistrarsH, (int) authorityEpoch, validUntil, (byte) threshold, seg(regs), (long) regs.length);
+        return call(opSetRegistrarsH, (int) authorityEpoch, validUntil, (byte) threshold, regs, (long) regs.length);
     }
     /** The 32 byte digest registrars sign for an operation on the parent identified by its chain id and genesis hash. */
     public byte[] opDigest(byte[] op, long parentChainId, byte[] parentGenesisHash) {
         if (parentGenesisHash.length != 32) throw new IllegalArgumentException("operation: parent genesis hash must be 32 bytes");
-        return call(opDigestH, seg(op), (long) op.length, parentChainId, seg(parentGenesisHash));
+        return call(opDigestH, op, (long) op.length, parentChainId, parentGenesisHash);
     }
     /** Sign an operation as registrar registrarIndex and return it with that approval added; throws if that registrar already approved. */
     public byte[] signOp(byte[] op, long parentChainId, byte[] parentGenesisHash, int registrarIndex, int sigAlgo, byte[] secret) {
         if (parentGenesisHash.length != 32) throw new IllegalArgumentException("operation: parent genesis hash must be 32 bytes");
-        return call(opSignH, seg(op), (long) op.length, parentChainId, seg(parentGenesisHash), (short) registrarIndex, (byte) sigAlgo, seg(secret), (long) secret.length);
+        return call(opSignH, op, (long) op.length, parentChainId, parentGenesisHash, (short) registrarIndex, (byte) sigAlgo, secret, (long) secret.length);
     }
     /** Add an approval whose signature over opDigest was made elsewhere. */
     public byte[] addOpApproval(byte[] op, int registrarIndex, byte[] signature) {
-        return call(opAddApprovalH, seg(op), (long) op.length, (short) registrarIndex, seg(signature), (long) signature.length);
+        return call(opAddApprovalH, op, (long) op.length, (short) registrarIndex, signature, (long) signature.length);
     }
     /** Verify a child proof against a 32 byte version 4 subchain root from a trusted parent header and return the proven record; throws on a bad proof. */
     public ChildRecord verifyChildProof(byte[] subchainRoot, byte[] proof) {
         if (subchainRoot.length != 32) throw new IllegalArgumentException("child proof: subchain root must be 32 bytes");
-        return decodeChildRecord(call(childProofVerify, seg(subchainRoot), seg(proof), (long) proof.length));
+        return decodeChildRecord(call(childProofVerify, subchainRoot, proof, (long) proof.length));
     }
     /** The next anchor parent can take for child, from the child's archive (enableArchive) and the parent's recorded tip, at most limit headers (0 = the policy bound); null when nothing is pending. */
     public byte[] pendingAnchor(Chain parent, Chain child, int limit) {
@@ -1124,26 +1141,26 @@ public final class Aviary implements AutoCloseable {
     /** A cross-chain proof through any mixture of parents: tagged hops (top parent first) and the last chain's state proof. */
     public byte[] encodeSubchainProofV2(byte[][] hops, byte[] stateProof) {
         byte[] blob = optionalList(hops);
-        return call(subchainProofV2Encode, seg(blob), (long) blob.length, seg(stateProof), (long) stateProof.length);
+        return call(subchainProofV2Encode, blob, (long) blob.length, stateProof, (long) stateProof.length);
     }
     /** Whether a version 2 proof is committed under the parent's 32 byte subchain root all the way down and its state proof holds. */
     public boolean verifySubchainProofV2(byte[] parentSubchainRoot, byte[] proof) {
         if (parentSubchainRoot.length != 32) return false;
-        try { return (int) subchainProofV2Verify.invoke(seg(parentSubchainRoot), seg(proof), (long) proof.length) == 1; } catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (int) subchainProofV2Verify.invoke(parentSubchainRoot, proof, (long) proof.length) == 1; } catch (Throwable e) { throw failure(e); }
     }
 
     /** Rebuild a chain from the genesis it was assembled from and a Chain snapshot, as validator me. Throws IllegalArgumentException with the reason on a refused snapshot. */
     public Chain restoreChain(byte[] genesis, int me, byte[] blsPub, byte[] blsSec, byte[] snapshot) {
         MemorySegment h;
-        try { h = (MemorySegment) chainRestoreH.invoke(seg(genesis), (long) genesis.length, me, seg(blsPub), (long) blsPub.length, seg(blsSec), (long) blsSec.length, seg(snapshot), (long) snapshot.length); }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { h = (MemorySegment) chainRestoreH.invoke(genesis, (long) genesis.length, me, blsPub, (long) blsPub.length, blsSec, (long) blsSec.length, snapshot, (long) snapshot.length); }
+        catch (Throwable e) { throw failure(e); }
         if (h.address() != 0) return new Chain(h);
         String reason = chainSnapshotError(genesis, snapshot);
         throw new IllegalArgumentException(reason.isEmpty() ? "chain restore refused" : "chain restore refused: " + reason);
     }
     /** Why restoreChain would refuse a snapshot under a genesis; the empty string means it would be accepted. */
     public String chainSnapshotError(byte[] genesis, byte[] snapshot) {
-        return new String(call(chainSnapshotErrorH, seg(genesis), (long) genesis.length, seg(snapshot), (long) snapshot.length), StandardCharsets.UTF_8);
+        return new String(call(chainSnapshotErrorH, genesis, (long) genesis.length, snapshot, (long) snapshot.length), StandardCharsets.UTF_8);
     }
 
     // -- Foreign components (engines / proposers implemented in Java) ------------
@@ -1166,7 +1183,8 @@ public final class Aviary implements AutoCloseable {
     private static int justifyUpcall(MemorySegment ctx, MemorySegment block, long len, MemorySegment out, long cap, MemorySegment outLen) {
         Object o = FOREIGN.get(ctx.address());
         if (!(o instanceof ForeignEngine e)) return 0;
-        byte[] j = e.justify(block.reinterpret(len).toArray(JAVA_BYTE));
+        byte[] j;
+        try { j = e.justify(block.reinterpret(len).toArray(JAVA_BYTE)); } catch (Throwable t) { callbackFailed(t); return 0; }
         if (j == null || j.length > cap) return 0;
         MemorySegment.copy(j, 0, out.reinterpret(cap), JAVA_BYTE, 0, j.length);
         outLen.reinterpret(8).set(JAVA_LONG, 0, (long) j.length);
@@ -1176,18 +1194,29 @@ public final class Aviary implements AutoCloseable {
     private static int verifyUpcall(MemorySegment ctx, MemorySegment block, long len, MemorySegment just, long jlen) {
         Object o = FOREIGN.get(ctx.address());
         if (!(o instanceof ForeignEngine e)) return 0;
-        return e.verify(block.reinterpret(len).toArray(JAVA_BYTE), just.reinterpret(jlen).toArray(JAVA_BYTE)) ? 1 : 0;
+        try { return e.verify(block.reinterpret(len).toArray(JAVA_BYTE), just.reinterpret(jlen).toArray(JAVA_BYTE)) ? 1 : 0; }
+        catch (Throwable t) { callbackFailed(t); return 0; }
     }
     @SuppressWarnings("unused")
     private static int proposerUpcall(MemorySegment ctx, long height, int validators) {
         Object o = FOREIGN.get(ctx.address());
-        return (o instanceof ForeignProposer p) ? p.propose(height, validators) : 0;
+        if (!(o instanceof ForeignProposer p)) return 0;
+        try { return p.propose(height, validators); } catch (Throwable t) { callbackFailed(t); return 0; }
     }
-    private MemorySegment upcall(String name, java.lang.invoke.MethodType type, FunctionDescriptor fd) {
-        try {
-            var mh = java.lang.invoke.MethodHandles.lookup().findStatic(Aviary.class, name, type);
-            return java.lang.foreign.Linker.nativeLinker().upcallStub(mh, fd, arena);
-        } catch (Throwable e) { throw new RuntimeException(e); }
+    private static final java.util.Map<String, MemorySegment> STUBS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The function pointer of a static callback, made once per process: the context argument tells instances apart. */
+    private static MemorySegment upcall(String name, java.lang.invoke.MethodType type, FunctionDescriptor fd) {
+        return STUBS.computeIfAbsent(name, key -> {
+            try {
+                var mh = java.lang.invoke.MethodHandles.lookup().findStatic(Aviary.class, key, type);
+                return Linker.nativeLinker().upcallStub(mh, fd, Arena.global());
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        });
+    }
+    /** An exception that left a callback would end the process, so it goes to the thread's handler and the engine sees a refusal. */
+    private static void callbackFailed(Throwable t) {
+        Thread thread = Thread.currentThread();
+        try { thread.getUncaughtExceptionHandler().uncaughtException(thread, t); } catch (Throwable ignored) {}
     }
 
     /** Register a Java {@link ForeignEngine} under id (chain identity - never rename). */
@@ -1200,8 +1229,8 @@ public final class Aviary implements AutoCloseable {
         MemorySegment v = upcall("verifyUpcall",
                 java.lang.invoke.MethodType.methodType(int.class, MemorySegment.class, MemorySegment.class, long.class, MemorySegment.class, long.class),
                 FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        try { return (int) regAddEngine.invoke(arena.allocateFrom(id), j, v, MemorySegment.ofAddress(h), grindProof ? 1 : 0) == 1; }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (int) regAddEngine.invoke(id, j, v, MemorySegment.ofAddress(h), grindProof ? 1 : 0) == 1; }
+        catch (Throwable e) { throw failure(e); }
     }
     /** Register a Java proposer policy under id. Must be deterministic. */
     public boolean registerProposer(String id, ForeignProposer policy) {
@@ -1210,16 +1239,16 @@ public final class Aviary implements AutoCloseable {
         MemorySegment p = upcall("proposerUpcall",
                 java.lang.invoke.MethodType.methodType(int.class, MemorySegment.class, long.class, int.class),
                 FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_INT));
-        try { return (int) regAddProposer.invoke(arena.allocateFrom(id), p, MemorySegment.ofAddress(h)) == 1; }
-        catch (Throwable e) { throw new RuntimeException(e); }
+        try { return (int) regAddProposer.invoke(id, p, MemorySegment.ofAddress(h)) == 1; }
+        catch (Throwable e) { throw failure(e); }
     }
 
     /** Assemble for validator me. Returns null on any fail-closed reject (unknown id, state mismatch, posture-forbidden engine). */
     public Chain assembleChain(byte[] genesis, int me, byte[] blsPub, byte[] blsSec) {
         try {
-            MemorySegment h = (MemorySegment) chainAssemble.invoke(seg(genesis), (long) genesis.length, me, seg(blsPub), (long) blsPub.length, seg(blsSec), (long) blsSec.length);
+            MemorySegment h = (MemorySegment) chainAssemble.invoke(genesis, (long) genesis.length, me, blsPub, (long) blsPub.length, blsSec, (long) blsSec.length);
             return h.address() == 0 ? null : new Chain(h);
-        } catch (Throwable e) { throw new RuntimeException(e); }
+        } catch (Throwable e) { throw failure(e); }
     }
 
     /** What a record transaction does. */
@@ -1241,15 +1270,15 @@ public final class Aviary implements AutoCloseable {
     }
     /** A signed, encoded record transaction from a 64 byte Ed25519 secret. */
     public byte[] signRecordTx(long chainId, long nonce, byte[] key, RecordOp op, byte[] value, byte[] secret) {
-        return call(recordTxSign, chainId, nonce, seg(key), (byte) op.ordinal(), seg(value), (long) value.length, seg(secret), (long) secret.length);
+        return call(recordTxSign, chainId, nonce, key, (byte) op.ordinal(), value, (long) value.length, secret, (long) secret.length);
     }
     /** The 32 byte chain address of a public key. */
-    public byte[] addressOf(byte[] publicKey) { return call(addressOfH, seg(publicKey), (long) publicKey.length); }
+    public byte[] addressOf(byte[] publicKey) { return call(addressOfH, publicKey, (long) publicKey.length); }
     /** The record a verified state proof commits to. */
-    public RecordLeaf recordFromProof(byte[] proof) { return decodeRecord(call(recordFromProofH, seg(proof), (long) proof.length), true); }
+    public RecordLeaf recordFromProof(byte[] proof) { return decodeRecord(call(recordFromProofH, proof, (long) proof.length), true); }
     public boolean verifyStateProof(byte[] root, byte[] proof) {
-        try { return (int) verifyProof.invoke(seg(root), seg(proof), (long) proof.length) == 1; }
-        catch (Throwable t) { throw new RuntimeException(t); }
+        try { return (int) verifyProof.invoke(root, proof, (long) proof.length) == 1; }
+        catch (Throwable t) { throw failure(t); }
     }
 
     public Node createNode(long chainId) {
@@ -1257,102 +1286,104 @@ public final class Aviary implements AutoCloseable {
             MemorySegment h = (MemorySegment) nodeNew.invoke(chainId);
             if (h.address() == 0) throw new IllegalStateException("node create failed");
             return new Node(h);
-        } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
 
     /** Create a custodial key store protected by {@code passphrase} (unlocked). */
     public KeyStore createKeyStore(String passphrase) {
         try {
-            MemorySegment h = (MemorySegment) ksNew.invoke(arena.allocateFrom(passphrase));
+            MemorySegment h = (MemorySegment) ksNew.invoke(passphrase);
             if (h.address() == 0) throw new IllegalStateException("keystore create failed");
             return new KeyStore(h);
-        } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
 
     /** Load a serialised key store. It comes back LOCKED - call unlock(). */
     public KeyStore loadKeyStore(byte[] blob) {
         try {
-            MemorySegment h = (MemorySegment) ksLoad.invoke(seg(blob), (long) blob.length);
+            MemorySegment h = (MemorySegment) ksLoad.invoke(blob, (long) blob.length);
             if (h.address() == 0) throw new IllegalStateException("keystore load failed");
             return new KeyStore(h);
-        } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
 
     /** A custodial store that seals account signing secrets at rest. */
     public final class KeyStore implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment ks;
-        private KeyStore(MemorySegment ks) { this.ks = ks; }
+        private KeyStore(MemorySegment raw) { owner = new NativeHandle(raw, ksFree); ks = owner.pointer(); }
 
         /** Seal an account's secret; returns its 32-byte address. Requires unlocked. */
         public byte[] addAccount(byte[] pub, byte[] secret) {
-            try {
-                MemorySegment out = arena.allocate(32);
-                int rc = (int) ksAdd.invoke(ks, seg(pub), (long) pub.length, seg(secret),
+            try (Arena call = Arena.ofConfined()) {
+                MemorySegment out = call.allocate(32);
+                int rc = (int) ksAdd.invoke(ks, pub, (long) pub.length, secret,
                                             (long) secret.length, out);
                 if (rc != 0) throw new IllegalStateException("keystore add account failed (locked?)");
-                return out.reinterpret(32).toArray(JAVA_BYTE);
-            } catch (Throwable t) { throw new RuntimeException(t); }
+                return out.toArray(JAVA_BYTE);
+            } catch (Throwable t) { throw failure(t); }
         }
 
         /** Decrypt the sealed secret for {@code address}. Requires unlocked. */
         public byte[] reveal(byte[] address) {
-            try { return consume((MemorySegment) ksReveal.invoke(arena.allocate(RES), ks, seg(address))); }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (byte[]) ksReveal.invoke(ks, address); }
+            catch (Throwable t) { throw failure(t); }
         }
 
         /** The persistable (encrypted) blob - no plaintext key. */
         public byte[] serialise() {
-            try { return consume((MemorySegment) ksSerialise.invoke(arena.allocate(RES), ks)); }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (byte[]) ksSerialise.invoke(ks); }
+            catch (Throwable t) { throw failure(t); }
         }
 
         /** Recover the master key from {@code passphrase}. Throws on a wrong passphrase. */
         public void unlock(String passphrase) {
             try {
-                if ((int) ksUnlock.invoke(ks, arena.allocateFrom(passphrase)) != 0) {
+                if ((int) ksUnlock.invoke(ks, passphrase) != 0) {
                     throw new IllegalStateException("keystore unlock failed");
                 }
-            } catch (Throwable t) { throw new RuntimeException(t); }
+            } catch (Throwable t) { throw failure(t); }
         }
 
         /** Signs a transfer from the stored account at from without revealing its secret; the scheme follows the stored key and a zero fee gives the version 1 envelope. Returns the encoded transaction. */
         public byte[] signTransfer(long chainId, byte[] from, byte[] to, long amount, long nonce, long fee) {
-            return call(ksSign, ks, chainId, seg(from), seg(to), amount, nonce, fee);
+            return call(ksSign, ks, chainId, from, to, amount, nonce, fee);
         }
         /** A record write signed by the stored account at from; the scheme follows the stored key. */
         public byte[] signRecord(long chainId, byte[] from, long nonce, byte[] key, RecordOp op, byte[] value) {
-            return call(ksSignRecord, ks, chainId, seg(from), nonce, seg(key), (byte) op.ordinal(), seg(value), (long) value.length);
+            return call(ksSignRecord, ks, chainId, from, nonce, key, (byte) op.ordinal(), value, (long) value.length);
         }
         /** The stored public key for address. */
-        public byte[] publicKey(byte[] address) { return call(ksPublicKey, ks, seg(address)); }
+        public byte[] publicKey(byte[] address) { return call(ksPublicKey, ks, address); }
         /** Whether the store holds address. */
-        public boolean has(byte[] address) { try { return (int) ksHas.invoke(ks, seg(address)) == 1; } catch (Throwable t) { throw new RuntimeException(t); } }
+        public boolean has(byte[] address) { try { return (int) ksHas.invoke(ks, address) == 1; } catch (Throwable t) { throw failure(t); } }
         /** Every stored address. */
-        public byte[][] addresses() { return splitBlobList(consume(invokeRes(ksAddresses, ks))); }
+        public byte[][] addresses() { return splitBlobList(invokeRes(ksAddresses, ks)); }
         /** Forgets the master key until the next unlock. */
-        public void lock() { try { ksLock.invoke(ks); } catch (Throwable t) { throw new RuntimeException(t); } }
+        public void lock() { try { ksLock.invoke(ks); } catch (Throwable t) { throw failure(t); } }
         /** Whether secrets can currently be revealed. */
         public boolean unlocked() {
-            try { return (int) ksUnlocked.invoke(ks) == 1; } catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (int) ksUnlocked.invoke(ks) == 1; } catch (Throwable t) { throw failure(t); }
         }
 
-        @Override public void close() { try { ksFree.invoke(ks); } catch (Throwable ignored) {} }
+        @Override public void close() { owner.close(); }
     }
 
     /** A running chain node. */
     public final class Node implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment node;
         private long eventHandle;
-        private Node(MemorySegment node) { this.node = node; }
+        private Node(MemorySegment raw) { owner = new NativeHandle(raw, nodeFree); node = owner.pointer(); }
 
         public Account newAccount() {
-            byte[] secret = consume(invokeRes(newAccount, node));
+            byte[] secret = invokeRes(newAccount, node);
             byte[] pub = java.util.Arrays.copyOfRange(secret, 32, 64);
             return new Account(secret, pub, accountAddress(pub));
         }
         /** Fresh hybrid (Ed25519 + ML-DSA-65) post-quantum account. */
         public Account newAccountHybrid() {
-            byte[] blob = consume(invokeRes(newAccountHybrid, node));
+            byte[] blob = invokeRes(newAccountHybrid, node);
             // [pub_len: 4 bytes big-endian][public][secret]
             int pl = ((blob[0] & 0xFF) << 24) | ((blob[1] & 0xFF) << 16) | ((blob[2] & 0xFF) << 8) | (blob[3] & 0xFF);
             byte[] pub = java.util.Arrays.copyOfRange(blob, 4, 4 + pl);
@@ -1362,39 +1393,39 @@ public final class Aviary implements AutoCloseable {
         /** Build, sign, and admit a hybrid (post-quantum) transfer. */
         public byte[] submitTransferHybrid(byte[] secret, byte[] pub, byte[] to, long amount, long n) {
             try {
-                return consume((MemorySegment) submitHybrid.invoke(arena.allocate(RES), node,
-                    seg(secret), (long) secret.length, seg(pub), (long) pub.length, seg(to), amount, n));
-            } catch (Throwable t) { throw new RuntimeException(t); }
+                return (byte[]) submitHybrid.invoke(node,
+                    secret, (long) secret.length, pub, (long) pub.length, to, amount, n);
+            } catch (Throwable t) { throw failure(t); }
         }
         public byte[] accountAddress(byte[] pub) {
-            try { return consume((MemorySegment) addr.invoke(arena.allocate(RES), seg(pub), (long) pub.length)); }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (byte[]) addr.invoke(pub, (long) pub.length); }
+            catch (Throwable t) { throw failure(t); }
         }
         // Valid until the first block is produced (reads do NOT seal genesis);
         // throws afterwards - never a silent no-op.
         public void credit(byte[] address, long amount) {
             int rc;
-            try { rc = (int) credit.invoke(node, seg(address), amount); }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { rc = (int) credit.invoke(node, address, amount); }
+            catch (Throwable t) { throw failure(t); }
             if (rc == 2) throw new IllegalStateException(
                 "genesis is sealed (a block was produced); fund accounts with transfers");
             if (rc != 0) throw new RuntimeException("credit failed (status " + rc + ")");
         }
         public byte[] submitTransfer(byte[] secret, byte[] to, long amount, long n) {
-            try { return consume((MemorySegment) submit.invoke(arena.allocate(RES), node, seg(secret), (long) secret.length, seg(to), amount, n)); }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (byte[]) submit.invoke(node, secret, (long) secret.length, to, amount, n); }
+            catch (Throwable t) { throw failure(t); }
         }
         /** Ed25519 transfer carrying a priority-fee tip (version-2 envelope) for fee-market priority. */
         public byte[] submitTransferFee(byte[] secret, byte[] to, long amount, long n, long fee) {
-            try { return consume((MemorySegment) submitFee.invoke(arena.allocate(RES), node, seg(secret), (long) secret.length, seg(to), amount, n, fee)); }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (byte[]) submitFee.invoke(node, secret, (long) secret.length, to, amount, n, fee); }
+            catch (Throwable t) { throw failure(t); }
         }
         public long produceBlock(long ts) {
-            try {
-                MemorySegment out = arena.allocate(JAVA_LONG);
+            try (Arena call = Arena.ofConfined()) {
+                MemorySegment out = call.allocate(JAVA_LONG);
                 if ((int) produce.invoke(node, ts, out) != 0) throw new IllegalStateException("produce failed");
                 return out.get(JAVA_LONG, 0);
-            } catch (Throwable t) { throw new RuntimeException(t); }
+            } catch (Throwable t) { throw failure(t); }
         }
         public long height()      { return u64(height); }
         public long mempoolSize() { return u64(mempool); }
@@ -1402,22 +1433,22 @@ public final class Aviary implements AutoCloseable {
         public long nonce(byte[] a)   { return u64a(nonce, a); }
         /** The committed nonce advanced past every pending transfer from the address. */
         public long nextNonce(byte[] a) { return u64a(nodeNextNonce, a); }
-        public byte[] stateRoot()  { return consume(invokeRes(stateRoot, node)); }
-        public String drainEvents(){ return new String(consume(invokeRes(drain, node)), StandardCharsets.UTF_8); }
-        public String metrics()    { return new String(consume(invokeRes(metrics, node)), StandardCharsets.UTF_8); }
+        public byte[] stateRoot()  { return invokeRes(stateRoot, node); }
+        public String drainEvents(){ return new String(invokeRes(drain, node), StandardCharsets.UTF_8); }
+        public String metrics()    { return new String(invokeRes(metrics, node), StandardCharsets.UTF_8); }
         public byte[] proveAccount(byte[] a) {
-            try { return consume((MemorySegment) prove.invoke(arena.allocate(RES), node, seg(a))); }
-            catch (Throwable t) { throw new RuntimeException(t); }
+            try { return (byte[]) prove.invoke(node, a); }
+            catch (Throwable t) { throw failure(t); }
         }
         /** The whole chain as one blob: chain id, genesis credits and every finalized block with its certificate. Pending transactions are not included. */
-        public byte[] snapshot() { return consume(invokeRes(nodeSnapshot, node)); }
+        public byte[] snapshot() { return invokeRes(nodeSnapshot, node); }
         /** The encoded finalized block at height (1 based). */
         public byte[] blockAt(long height) { return call(nodeBlockAt, node, height); }
         /** Admits an already signed, encoded transaction; returns its txid. */
-        public byte[] submitTx(byte[] encoded) { return call(nodeSubmitTx, node, seg(encoded), (long) encoded.length); }
+        public byte[] submitTx(byte[] encoded) { return call(nodeSubmitTx, node, encoded, (long) encoded.length); }
         /** Signs a transfer from the key store account at from and admits it; the secret never leaves the engine. */
         public byte[] submitTransferFromStore(KeyStore store, byte[] from, byte[] to, long amount, long nonce, long fee) {
-            return call(nodeSubmitKs, node, store.ks, seg(from), seg(to), amount, nonce, fee);
+            return call(nodeSubmitKs, node, store.ks, from, to, amount, nonce, fee);
         }
         /** Receives every chain event as one JSON object, synchronously from the node call that caused it; null removes the hook. While set, drainEvents is empty. */
         public void setEventHook(java.util.function.Consumer<String> hook) {
@@ -1427,13 +1458,14 @@ public final class Aviary implements AutoCloseable {
                 eventHandle = NEXT_HANDLE.getAndIncrement();
                 NODE_EVENTS.put(eventHandle, hook);
                 nodeSetEventHook.invoke(node, nodeEventStub, MemorySegment.ofAddress(eventHandle));
-            } catch (Throwable t) { throw new RuntimeException(t); }
+            } catch (Throwable t) { throw failure(t); }
         }
-        private long u64(MethodHandle mh) { try { return (long) mh.invoke(node); } catch (Throwable t) { throw new RuntimeException(t); } }
-        private long u64a(MethodHandle mh, byte[] a) { try { return (long) mh.invoke(node, seg(a)); } catch (Throwable t) { throw new RuntimeException(t); } }
-        public void close() {
-            try { if (eventHandle != 0) { nodeSetEventHook.invoke(node, MemorySegment.NULL, MemorySegment.NULL); NODE_EVENTS.remove(eventHandle); eventHandle = 0; } } catch (Throwable ignored) {}
-            try { nodeFree.invoke(node); } catch (Throwable ignored) {}
+        private long u64(NativeFunction mh) { try { return (long) mh.invoke(node); } catch (Throwable t) { throw failure(t); } }
+        private long u64a(NativeFunction mh, byte[] a) { try { return (long) mh.invoke(node, a); } catch (Throwable t) { throw failure(t); } }
+        @Override public void close() {
+            if (!owner.isOpen()) return;
+            if (eventHandle != 0) setEventHook(null);
+            owner.close();
         }
     }
 
@@ -1443,14 +1475,14 @@ public final class Aviary implements AutoCloseable {
     /** Like restoreNode; with replay every archived block goes through consensus again (slow; audits the archive). */
     public Node restoreNode(byte[] snapshot, boolean replay) {
         try {
-            MemorySegment h = (MemorySegment) (replay ? nodeRestoreReplay : nodeRestore).invoke(seg(snapshot), (long) snapshot.length);
+            MemorySegment h = (MemorySegment) (replay ? nodeRestoreReplay : nodeRestore).invoke(snapshot, (long) snapshot.length);
             if (h.address() == 0) throw new IllegalArgumentException("node restore refused (malformed snapshot)");
             return new Node(h);
-        } catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
     private static final java.util.Map<Long, java.util.function.Consumer<String>> NODE_EVENTS = new java.util.concurrent.ConcurrentHashMap<>();
     /** Points the native hook of handle h at hook (or clears it when null) and returns the new registry key, 0 when cleared. */
-    private long hookEvents(MethodHandle setter, MemorySegment h, long previous, java.util.function.Consumer<String> hook) {
+    private long hookEvents(NativeFunction setter, MemorySegment h, long previous, java.util.function.Consumer<String> hook) {
         try {
             if (previous != 0) NODE_EVENTS.remove(previous);
             if (hook == null) { if (previous != 0) setter.invoke(h, MemorySegment.NULL, MemorySegment.NULL); return 0; }
@@ -1458,12 +1490,13 @@ public final class Aviary implements AutoCloseable {
             NODE_EVENTS.put(key, hook);
             setter.invoke(h, nodeEventStub, MemorySegment.ofAddress(key));
             return key;
-        } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
     @SuppressWarnings("unused")
     private static void nodeEventUpcall(MemorySegment ctx, MemorySegment json, long len) {
         var c = NODE_EVENTS.get(ctx.address());
-        if (c != null) c.accept(new String(json.reinterpret(len).toArray(JAVA_BYTE), StandardCharsets.UTF_8));
+        if (c == null) return;
+        try { c.accept(new String(json.reinterpret(len).toArray(JAVA_BYTE), StandardCharsets.UTF_8)); } catch (Throwable e) { callbackFailed(e); }
     }
     private final MemorySegment nodeEventStub = upcall("nodeEventUpcall",
             java.lang.invoke.MethodType.methodType(void.class, MemorySegment.class, MemorySegment.class, long.class),
@@ -1499,63 +1532,65 @@ public final class Aviary implements AutoCloseable {
 
     /** A validator or observer running BFT consensus over a gossip mesh with no socket and no clock of its own: every input returns an Outbound the application acts on. */
     public final class NetNode implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
-        private NetNode(MemorySegment h) { this.h = h; }
-        public void addPeer(int peer) { try { netAddPeer.invoke(h, peer); } catch (Throwable t) { throw new RuntimeException(t); } }
+        private NetNode(MemorySegment raw) { owner = new NativeHandle(raw, netFree); h = owner.pointer(); }
+        public void addPeer(int peer) { try { netAddPeer.invoke(h, peer); } catch (Throwable t) { throw failure(t); } }
         /** Encoded transactions this node proposes at the current height; cleared when it commits, so set the next height's list before advance. */
         public void setTransactions(byte[][] encodedTxs) {
             byte[] blob = blobList(encodedTxs);
-            try { if ((int) netSetTxs.invoke(h, seg(blob), (long) blob.length) != 1) throw new IllegalArgumentException("net node: malformed transaction"); }
-            catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+            try { if ((int) netSetTxs.invoke(h, blob, (long) blob.length) != 1) throw new IllegalArgumentException("net node: malformed transaction"); }
+            catch (Throwable t) { throw failure(t); }
         }
-        public Outbound start() { return decodeOutbound(consume(invokeRes(netStart, h))); }
-        public Outbound onGossip(int from, byte[] payload) { return decodeOutbound(call(netOnGossip, h, from, seg(payload), (long) payload.length)); }
+        public Outbound start() { return decodeOutbound(invokeRes(netStart, h)); }
+        public Outbound onGossip(int from, byte[] payload) { return decodeOutbound(call(netOnGossip, h, from, payload, (long) payload.length)); }
         public Outbound onTimeout(TimeoutRequest t) { return decodeOutbound(call(netOnTimeout, h, (byte) t.step(), t.round())); }
-        public Outbound advance() { return decodeOutbound(consume(invokeRes(netAdvance, h))); }
-        public boolean committed() { try { return (int) netCommitted.invoke(h) == 1; } catch (Throwable t) { throw new RuntimeException(t); } }
-        public long height() { try { return (long) netHeight.invoke(h); } catch (Throwable t) { throw new RuntimeException(t); } }
-        public boolean peerBanned(int peer) { try { return (int) netPeerBanned.invoke(h, peer) == 1; } catch (Throwable t) { throw new RuntimeException(t); } }
-        public byte[][] replayLog() { return splitBlobList(consume(invokeRes(netReplayLog, h))); }
-        public byte[] tip() { return consume(invokeRes(netTip, h)); }
-        public byte[] stateRoot() { return consume(invokeRes(netStateRoot, h)); }
-        public long balance(byte[] address) { try { return (long) netBalance.invoke(h, seg(address)); } catch (Throwable t) { throw new RuntimeException(t); } }
-        public byte[] proveAccount(byte[] address) { return call(netProve, h, seg(address)); }
+        public Outbound advance() { return decodeOutbound(invokeRes(netAdvance, h)); }
+        public boolean committed() { try { return (int) netCommitted.invoke(h) == 1; } catch (Throwable t) { throw failure(t); } }
+        public long height() { try { return (long) netHeight.invoke(h); } catch (Throwable t) { throw failure(t); } }
+        public boolean peerBanned(int peer) { try { return (int) netPeerBanned.invoke(h, peer) == 1; } catch (Throwable t) { throw failure(t); } }
+        public byte[][] replayLog() { return splitBlobList(invokeRes(netReplayLog, h)); }
+        public byte[] tip() { return invokeRes(netTip, h); }
+        public byte[] stateRoot() { return invokeRes(netStateRoot, h); }
+        public long balance(byte[] address) { try { return (long) netBalance.invoke(h, address); } catch (Throwable t) { throw failure(t); } }
+        public byte[] proveAccount(byte[] address) { return call(netProve, h, address); }
         /** Record model networks: the committed record at key, or null. */
         public RecordEntry record(byte[] key) {
-            try { return decodeRecord(call(netRecordH, h, seg(key)), false).entry(); }
+            try { return decodeRecord(call(netRecordH, h, key), false).entry(); }
             catch (RuntimeException e) { if (String.valueOf(e.getMessage()).contains("no such record")) return null; throw e; }
         }
         /** Record model networks: the next nonce an author must use. */
-        public long recordNonce(byte[] address) { try { return (long) netRecordNonceH.invoke(h, seg(address)); } catch (Throwable t) { throw new RuntimeException(t); } }
+        public long recordNonce(byte[] address) { try { return (long) netRecordNonceH.invoke(h, address); } catch (Throwable t) { throw failure(t); } }
         /** Record model networks: a state inclusion proof for the record at key. */
-        public byte[] proveRecord(byte[] key) { return call(netProveRecordH, h, seg(key)); }
+        public byte[] proveRecord(byte[] key) { return call(netProveRecordH, h, key); }
         private long eventHandle;
         /** Buffered events (a block_finalized per committed height) as a JSON array; empty while a hook is set. */
-        public String drainEvents() { return new String(consume(invokeRes(netDrainEvents, h)), StandardCharsets.UTF_8); }
+        public String drainEvents() { return new String(invokeRes(netDrainEvents, h), StandardCharsets.UTF_8); }
         /** Receives every event as one JSON object, synchronously from the input that caused it; null removes the hook. */
         public void setEventHook(java.util.function.Consumer<String> hook) { eventHandle = hookEvents(netSetEventHook, h, eventHandle, hook); }
         /** Prometheus text: chain height, blocks finalized, gossip received, relayed and dropped, timeouts fired, peers banned. */
-        public String metrics() { return new String(consume(invokeRes(netMetrics, h)), StandardCharsets.UTF_8); }
-        public void close() {
+        public String metrics() { return new String(invokeRes(netMetrics, h), StandardCharsets.UTF_8); }
+        @Override public void close() {
+            if (!owner.isOpen()) return;
             eventHandle = hookEvents(netSetEventHook, h, eventHandle, null);
-            try { netFree.invoke(h); } catch (Throwable ignored) {}
+            owner.close();
         }
     }
     /** A consensus node for validator me of genesis, or an observer when me is NET_OBSERVER (bls key may then be null). */
     public NetNode newNetNode(byte[] genesis, int me, PortableAccount blsKey, long timestamp) {
         byte[] pk = blsKey == null ? new byte[0] : blsKey.publicKey(), sk = blsKey == null ? new byte[0] : blsKey.secret();
         try {
-            MemorySegment h = (MemorySegment) netNew.invoke(seg(genesis), (long) genesis.length, me, seg(pk), (long) pk.length, seg(sk), (long) sk.length, timestamp);
+            MemorySegment h = (MemorySegment) netNew.invoke(genesis, (long) genesis.length, me, pk, (long) pk.length, sk, (long) sk.length, timestamp);
             if (h.address() == 0) throw new IllegalArgumentException("net node: malformed genesis or key");
             return new NetNode(h);
-        } catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
 
     /** A fresh long term identity. */
     /** A record write signed by a hybrid Ed25519 + ML-DSA-65 account (version 2 envelope). */
     public byte[] signRecordTxHybrid(long chainId, long nonce, byte[] key, RecordOp op, byte[] value, byte[] publicKey, byte[] secret) {
-        return call(recordTxSignHybrid, chainId, nonce, seg(key), (byte) op.ordinal(), seg(value), (long) value.length,
-                seg(publicKey), (long) publicKey.length, seg(secret), (long) secret.length);
+        return call(recordTxSignHybrid, chainId, nonce, key, (byte) op.ordinal(), value, (long) value.length,
+                publicKey, (long) publicKey.length, secret, (long) secret.length);
     }
     /** An admission challenge: keep nonce, send wire. */
     public record AdmissionChallenge(byte[] nonce, byte[] wire) {}
@@ -1564,14 +1599,14 @@ public final class Aviary implements AutoCloseable {
     /** A record for validator id at host:port signed with identity's hybrid signature key; prekey may be empty. */
     public byte[] signPeerRecord(int id, String host, int port, SecureIdentity identity, byte[] prekey) {
         byte[] kem = identity.kem().publicKey(), sp = identity.sig().publicKey(), ss = identity.sig().secret();
-        return call(peerRecordSign, id, arena.allocateFrom(host), (short) port, seg(kem), (long) kem.length, seg(sp), (long) sp.length,
-                seg(prekey), (long) prekey.length, seg(ss), (long) ss.length);
+        return call(peerRecordSign, id, host, (short) port, kem, (long) kem.length, sp, (long) sp.length,
+                prekey, (long) prekey.length, ss, (long) ss.length);
     }
     public boolean verifyPeerRecord(byte[] record) {
-        try { return (int) peerRecordVerify.invoke(seg(record), (long) record.length) == 1; } catch (Throwable t) { throw new RuntimeException(t); }
+        try { return (int) peerRecordVerify.invoke(record, (long) record.length) == 1; } catch (Throwable t) { throw failure(t); }
     }
     public PeerRecordInfo readPeerRecord(byte[] record) {
-        byte[][] f = splitBlobList(call(peerRecordFields, seg(record), (long) record.length));
+        byte[][] f = splitBlobList(call(peerRecordFields, record, (long) record.length));
         return new PeerRecordInfo(java.nio.ByteBuffer.wrap(f[0]).getInt(), new String(f[1], StandardCharsets.UTF_8),
                 java.nio.ByteBuffer.wrap(f[2]).getShort() & 0xFFFF, f[3], f[4], f[5], f[6]);
     }
@@ -1580,39 +1615,40 @@ public final class Aviary implements AutoCloseable {
     /** A book decoded from its canonical encoding; records are verified only when merged. */
     public AddressBook decodeAddressBook(byte[] encoded) {
         try {
-            MemorySegment b = (MemorySegment) bookDecode.invoke(seg(encoded), (long) encoded.length);
+            MemorySegment b = (MemorySegment) bookDecode.invoke(encoded, (long) encoded.length);
             if (b.address() == 0) throw new IllegalArgumentException("address book: malformed encoding");
             return new AddressBook(b);
-        } catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
-    private Object invokeNoArg(MethodHandle mh) { try { return mh.invoke(); } catch (Throwable t) { throw new RuntimeException(t); } }
+    private Object invokeNoArg(NativeFunction mh) { try { return mh.invoke(); } catch (Throwable t) { throw failure(t); } }
     /** The peer records a node knows. add is the trusted local path; merge verifies every record and never overwrites a known id. */
     public final class AddressBook implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
-        private AddressBook(MemorySegment h) { this.h = h; }
+        private AddressBook(MemorySegment raw) { owner = new NativeHandle(raw, bookFree); h = owner.pointer(); }
         public void add(byte[] record) {
-            try { if ((int) bookAdd.invoke(h, seg(record), (long) record.length) != 0) throw new IllegalArgumentException("address book: malformed record"); }
-            catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+            try { if ((int) bookAdd.invoke(h, record, (long) record.length) != 0) throw new IllegalArgumentException("address book: malformed record"); }
+            catch (Throwable t) { throw failure(t); }
         }
         /** Learns the verified records of an encoded book that are not yet known; returns how many were added. */
         public int merge(byte[] encoded) {
             try {
-                long n = (long) bookMerge.invoke(h, seg(encoded), (long) encoded.length);
+                long n = (long) bookMerge.invoke(h, encoded, (long) encoded.length);
                 if (n < 0) throw new IllegalArgumentException("address book: malformed book");
                 return (int) n;
-            } catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+            } catch (Throwable t) { throw failure(t); }
         }
         public byte[] record(int id) { return contains(id) ? call(bookGet, h, id) : null; }
-        public boolean contains(int id) { try { return (int) bookContains.invoke(h, id) == 1; } catch (Throwable t) { throw new RuntimeException(t); } }
-        public long size() { try { return (long) bookSize.invoke(h); } catch (Throwable t) { throw new RuntimeException(t); } }
-        public byte[][] records() { return splitBlobList(consume(invokeRes(bookRecords, h))); }
-        public byte[] encode() { return consume(invokeRes(bookEncode, h)); }
-        @Override public void close() { try { bookFree.invoke(h); } catch (Throwable ignored) {} }
+        public boolean contains(int id) { try { return (int) bookContains.invoke(h, id) == 1; } catch (Throwable t) { throw failure(t); } }
+        public long size() { try { return (long) bookSize.invoke(h); } catch (Throwable t) { throw failure(t); } }
+        public byte[][] records() { return splitBlobList(invokeRes(bookRecords, h)); }
+        public byte[] encode() { return invokeRes(bookEncode, h); }
+        @Override public void close() { owner.close(); }
     }
     /** A Noise identity: the X25519 static pair and the hybrid signature pair. */
     public record NoiseIdentity(PortableAccount noiseStatic, PortableAccount sig) {}
     public NoiseIdentity generateNoiseIdentity() {
-        byte[][] p = splitBlobList(consume(invokePtrRes(noiseIdentity)));
+        byte[][] p = splitBlobList(invokePtrRes(noiseIdentity));
         return new NoiseIdentity(new PortableAccount(p[0], p[1]), new PortableAccount(p[2], p[3]));
     }
     private byte[] noiseBlob(NoiseIdentity me) {
@@ -1621,40 +1657,41 @@ public final class Aviary implements AutoCloseable {
     /** The dialing side of a Noise link: its handshakeMessage is msg0. */
     public NoiseSession initiateNoiseSession(NoiseIdentity me, byte[] prologue) {
         byte[] id = noiseBlob(me);
-        try { return NoiseSession.of(this, (MemorySegment) noiseInitiate.invoke(seg(id), (long) id.length, seg(prologue), (long) prologue.length)); }
-        catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        try { return NoiseSession.of(this, (MemorySegment) noiseInitiate.invoke(id, (long) id.length, prologue, (long) prologue.length)); }
+        catch (Throwable t) { throw failure(t); }
     }
     /** The accepting side, from msg0: its handshakeMessage is msg1. */
     public NoiseSession acceptNoiseSession(NoiseIdentity me, byte[] msg0, byte[] prologue) {
         byte[] id = noiseBlob(me);
-        try { return NoiseSession.of(this, (MemorySegment) noiseAccept.invoke(seg(id), (long) id.length, seg(msg0), (long) msg0.length, seg(prologue), (long) prologue.length)); }
-        catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        try { return NoiseSession.of(this, (MemorySegment) noiseAccept.invoke(id, (long) id.length, msg0, (long) msg0.length, prologue, (long) prologue.length)); }
+        catch (Throwable t) { throw failure(t); }
     }
     /** A Noise XX link with a post quantum identity proof; confidentiality is X25519. Pin peerIdentity. */
     public static final class NoiseSession implements AutoCloseable {
         private final Aviary bc;
+        private final NativeHandle owner;
         private final MemorySegment h;
-        private NoiseSession(Aviary bc, MemorySegment h) { this.bc = bc; this.h = h; }
+        private NoiseSession(Aviary bc, MemorySegment raw) { this.bc = bc; owner = new NativeHandle(raw, bc.noiseFree); h = owner.pointer(); }
         static NoiseSession of(Aviary bc, MemorySegment h) {
             if (h.address() == 0) throw new IllegalArgumentException("noise: session refused");
             return new NoiseSession(bc, h);
         }
-        private void check(MethodHandle mh, byte[] in, String what) {
-            try { if ((int) mh.invoke(h, bc.seg(in), (long) in.length) != 0) throw new IllegalArgumentException("noise: " + what); }
-            catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        private void check(NativeFunction mh, byte[] in, String what) {
+            try { if ((int) mh.invoke(h, in, (long) in.length) != 0) throw new IllegalArgumentException("noise: " + what); }
+            catch (Throwable t) { throw failure(t); }
         }
-        public byte[] handshakeMessage() { return bc.consume(bc.invokeRes(bc.noiseMessage, h)); }
-        public byte[] completeInitiator(byte[] msg1) { return bc.call(bc.noiseCompleteInit, h, bc.seg(msg1), (long) msg1.length); }
+        public byte[] handshakeMessage() { return bc.invokeRes(bc.noiseMessage, h); }
+        public byte[] completeInitiator(byte[] msg1) { return bc.call(bc.noiseCompleteInit, h, msg1, (long) msg1.length); }
         public void completeResponder(byte[] msg2) { check(bc.noiseCompleteResp, msg2, "handshake refused"); }
-        public byte[] identityProof() { return bc.consume(bc.invokeRes(bc.noiseProof, h)); }
+        public byte[] identityProof() { return bc.invokeRes(bc.noiseProof, h); }
         public void verifyIdentityProof(byte[] proof) { check(bc.noiseVerifyProof, proof, "identity proof refused"); }
-        public boolean open() { try { return (int) bc.noiseOpen.invoke(h) == 1; } catch (Throwable t) { throw new RuntimeException(t); } }
-        public byte[] peerIdentity() { return bc.consume(bc.invokeRes(bc.noisePeerIdentity, h)); }
-        public byte[] peerStatic() { return bc.consume(bc.invokeRes(bc.noisePeerStatic, h)); }
-        public byte[] handshakeHash() { return bc.consume(bc.invokeRes(bc.noiseHash, h)); }
-        public byte[] encrypt(byte[] plaintext) { return bc.call(bc.noiseEncrypt, h, bc.seg(plaintext), (long) plaintext.length); }
-        public byte[] decrypt(byte[] record) { return bc.call(bc.noiseDecrypt, h, bc.seg(record), (long) record.length); }
-        @Override public void close() { try { bc.noiseFree.invoke(h); } catch (Throwable ignored) {} }
+        public boolean open() { try { return (int) bc.noiseOpen.invoke(h) == 1; } catch (Throwable t) { throw failure(t); } }
+        public byte[] peerIdentity() { return bc.invokeRes(bc.noisePeerIdentity, h); }
+        public byte[] peerStatic() { return bc.invokeRes(bc.noisePeerStatic, h); }
+        public byte[] handshakeHash() { return bc.invokeRes(bc.noiseHash, h); }
+        public byte[] encrypt(byte[] plaintext) { return bc.call(bc.noiseEncrypt, h, plaintext, (long) plaintext.length); }
+        public byte[] decrypt(byte[] record) { return bc.call(bc.noiseDecrypt, h, record, (long) record.length); }
+        @Override public void close() { owner.close(); }
     }
     /**
      * A deterministic in-memory mesh of NetNodes for tests, simulations and single process networks.
@@ -1706,87 +1743,65 @@ public final class Aviary implements AutoCloseable {
         @Override public void close() { nodes.forEach(NetNode::close); }
     }
     public SecureIdentity generateSecureIdentity() {
-        byte[][] p = splitBlobList(consume(invokePtrRes(secIdentity)));
+        byte[][] p = splitBlobList(invokePtrRes(secIdentity));
         return new SecureIdentity(new PortableAccount(p[0], p[1]), new PortableAccount(p[2], p[3]));
     }
-    private MemorySegment invokePtrRes(MethodHandle mh) { try { return (MemorySegment) mh.invoke(arena.allocate(RES)); } catch (Throwable t) { throw new RuntimeException(t); } }
+    private byte[] invokePtrRes(NativeFunction mh) { try { return (byte[]) mh.invoke(); } catch (Throwable t) { throw failure(t); } }
     /** A confidential, mutually authenticated, post quantum hybrid link. Pin peerIdentity against the key you expect. */
     public final class SecureSession implements AutoCloseable {
+        private final NativeHandle owner;
         private final MemorySegment h;
-        private SecureSession(MemorySegment h) { this.h = h; }
+        private SecureSession(MemorySegment raw) { owner = new NativeHandle(raw, secFree); h = owner.pointer(); }
         /** The handshake message this side must send: the first message for an initiator, the reply for a responder. */
-        public byte[] handshakeMessage() { return consume(invokeRes(secHandshake, h)); }
+        public byte[] handshakeMessage() { return invokeRes(secHandshake, h); }
         /** Initiator only: consumes the responder's reply. Throws when the responder does not verify. */
         public void complete(byte[] reply) {
-            try { if ((int) secComplete.invoke(h, seg(reply), (long) reply.length) != 1) throw new IllegalArgumentException("secure session: responder refused"); }
-            catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+            try { if ((int) secComplete.invoke(h, reply, (long) reply.length) != 1) throw new IllegalArgumentException("secure session: responder refused"); }
+            catch (Throwable t) { throw failure(t); }
         }
-        public boolean open() { try { return (int) secOpen.invoke(h) == 1; } catch (Throwable t) { throw new RuntimeException(t); } }
-        public byte[] peerIdentity() { return consume(invokeRes(secPeer, h)); }
-        public byte[] encrypt(byte[] plaintext) { return call(secEncrypt, h, seg(plaintext), (long) plaintext.length); }
-        public byte[] decrypt(byte[] frame) { return call(secDecrypt, h, seg(frame), (long) frame.length); }
-        public void close() { try { secFree.invoke(h); } catch (Throwable ignored) {} }
+        public boolean open() { try { return (int) secOpen.invoke(h) == 1; } catch (Throwable t) { throw failure(t); } }
+        public byte[] peerIdentity() { return invokeRes(secPeer, h); }
+        public byte[] encrypt(byte[] plaintext) { return call(secEncrypt, h, plaintext, (long) plaintext.length); }
+        public byte[] decrypt(byte[] frame) { return call(secDecrypt, h, frame, (long) frame.length); }
+        @Override public void close() { owner.close(); }
     }
     /** Dialing side: encapsulates to the responder's KEM public key and authenticates with sig. */
     public SecureSession initiateSecureSession(byte[] responderKemPublic, PortableAccount sig) {
         try {
-            MemorySegment h = (MemorySegment) secInitiate.invoke(seg(responderKemPublic), (long) responderKemPublic.length,
-                    seg(sig.publicKey()), (long) sig.publicKey().length, seg(sig.secret()), (long) sig.secret().length);
+            MemorySegment h = (MemorySegment) secInitiate.invoke(responderKemPublic, (long) responderKemPublic.length,
+                    sig.publicKey(), (long) sig.publicKey().length, sig.secret(), (long) sig.secret().length);
             if (h.address() == 0) throw new IllegalArgumentException("secure session: initiate failed");
             return new SecureSession(h);
-        } catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
     /** Accepting side: consumes the initiator's first message under me; open at once. */
     public SecureSession acceptSecureSession(SecureIdentity me, byte[] firstMessage) {
         try {
             MemorySegment h = (MemorySegment) secAccept.invoke(
-                    seg(me.kem().publicKey()), (long) me.kem().publicKey().length, seg(me.kem().secret()), (long) me.kem().secret().length,
-                    seg(me.sig().publicKey()), (long) me.sig().publicKey().length, seg(me.sig().secret()), (long) me.sig().secret().length,
-                    seg(firstMessage), (long) firstMessage.length);
+                    me.kem().publicKey(), (long) me.kem().publicKey().length, me.kem().secret(), (long) me.kem().secret().length,
+                    me.sig().publicKey(), (long) me.sig().publicKey().length, me.sig().secret(), (long) me.sig().secret().length,
+                    firstMessage, (long) firstMessage.length);
             if (h.address() == 0) throw new IllegalArgumentException("secure session: initiator refused");
             return new SecureSession(h);
-        } catch (RuntimeException e) { throw e; } catch (Throwable t) { throw new RuntimeException(t); }
+        } catch (Throwable t) { throw failure(t); }
     }
 
     // -- FFM plumbing ---------------------------------------------------------
-    private MethodHandle h(String name, FunctionDescriptor fd) {
-        return linker.downcallHandle(lib.find(name).orElseThrow(
-                () -> new IllegalStateException("symbol not found: " + name)), fd);
+    private NativeFunction h(String name, FunctionDescriptor type) {
+        return new NativeFunction(linker, lib, releases, name, type);
     }
-    private MemorySegment seg(byte[] b) {
-        MemorySegment s = arena.allocate(b.length == 0 ? 1 : b.length);
-        MemorySegment.copy(b, 0, s, JAVA_BYTE, 0, b.length);
-        return s;
+    /** What a failed call throws: the engine's own exception when there is one, never wrapped in another. */
+    private static RuntimeException failure(Throwable t) {
+        if (t instanceof Error e) throw e;
+        return t instanceof RuntimeException e ? e : new IllegalStateException(t);
     }
-    private MemorySegment invokePtr(MethodHandle mh) { try { return (MemorySegment) mh.invoke(); } catch (Throwable t) { throw new RuntimeException(t); } }
-    private MemorySegment invokeRes(MethodHandle mh, MemorySegment node) {
-        try { return (MemorySegment) mh.invoke(arena.allocate(RES), node); } catch (Throwable t) { throw new RuntimeException(t); }
-    }
-    private byte[] call1(MethodHandle mh, byte[] in) {
-        try { return consume((MemorySegment) mh.invoke(arena.allocate(RES), seg(in))); } catch (Throwable t) { throw new RuntimeException(t); }
-    }
+    private MemorySegment invokePtr(NativeFunction mh) { try { return (MemorySegment) mh.invoke(); } catch (Throwable t) { throw failure(t); } }
+    private byte[] invokeRes(NativeFunction mh, MemorySegment node) { return call(mh, node); }
+    private byte[] call1(NativeFunction mh, byte[] in) { return call(mh, in); }
     private String cstr(MemorySegment p) { return p.reinterpret(Long.MAX_VALUE).getString(0); }
 
-    private byte[] consume(MemorySegment res) {
-        MemorySegment data = res.get(ADDRESS, 0);
-        long len = res.get(JAVA_LONG, ADDRESS.byteSize());
-        MemorySegment err = res.get(ADDRESS, RES.byteOffset(MemoryLayout.PathElement.groupElement("error")));
-        if ((data.address() == 0 || len == 0) && err.address() != 0) {
-            String msg = err.reinterpret(Long.MAX_VALUE).getString(0);
-            try { strFree.invoke(err); } catch (Throwable ignored) {}
-            throw new RuntimeException(msg);
-        }
-        byte[] out = (data.address() == 0 || len == 0) ? new byte[0] : data.reinterpret(len).toArray(JAVA_BYTE);
-        try {
-            MemorySegment bufCopy = arena.allocate(BUF);
-            MemorySegment.copy(res, 0, bufCopy, 0, B);
-            bufFree.invoke(bufCopy);
-        } catch (Throwable t) { throw new RuntimeException(t); }
-        return out;
-    }
-
-    /** Frees the memory this instance allocated. The engine library stays
-     *  loaded for the life of the process: threads that called into it
-     *  still run its thread-exit cleanup when they end. */
-    public void close() { arena.close(); }
+    /** Nothing is held per instance: every node, chain and session is closed on
+     *  its own, and the engine stays loaded for the life of the process, since
+     *  threads that called into it run its cleanup when they end. */
+    @Override public void close() {}
 }

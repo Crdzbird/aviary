@@ -34,6 +34,15 @@ platform.
 -> `newAccount`, `credit`, `submitTransfer`, `produceBlock`, `height`/`balance`/
 `nonce`/`mempoolSize`, `stateRoot`, `drainEvents`, `metrics`, `proveAccount`.
 
+## Lifetimes
+
+Nodes, chains, stores, gates and sessions are `AutoCloseable`. Closing one
+twice is safe, and a call on a closed one throws `IllegalStateException`.
+Arguments are copied for the length of a call, then wiped and released. An
+exception thrown inside a callback goes to the thread's uncaught exception
+handler and the engine treats the callback as refused. A failed call throws
+the engine's message directly, not wrapped in another exception.
+
 ## Events, persistence, custody signing and networking
 
 - Push events: `node.SetEventHook(func(json string))` (Go), `node.onEvent(cb)`

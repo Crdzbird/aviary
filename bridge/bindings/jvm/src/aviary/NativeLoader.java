@@ -17,7 +17,15 @@ import java.nio.file.StandardCopyOption;
 public final class NativeLoader {
     private NativeLoader() {}
 
-    public static Path resolve() {
+    private static Path resolved;
+
+    /** The engine's path. A bundled engine is extracted once per process. */
+    public static synchronized Path resolve() {
+        if (resolved == null) resolved = locate();
+        return resolved;
+    }
+
+    private static Path locate() {
         String os = System.getProperty("os.name", "").toLowerCase();
         String arch = System.getProperty("os.arch", "").toLowerCase();
         String osTag = os.contains("mac") ? "darwin" : os.contains("win") ? "windows" : "linux";
