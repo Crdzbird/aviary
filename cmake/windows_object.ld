@@ -5,7 +5,9 @@
    section per kind solves both, with the code in four because a section can
    have 65535 relocations at most. The unwind table is not called .pdata: ld
    sorts a section of that name by address, which here are not known yet, and
-   exceptions would find the wrong function. .drectve only aligned C common symbols, which
+   exceptions would find the wrong function. The second $ in the name of the
+   thread variables sorts them before .tls$ZZZ, the end of the memory Windows
+   gives each thread. .drectve only aligned C common symbols, which
    get storage in .bss here. */
 OUTPUT_FORMAT(pe-x86-64)
 SECTIONS
@@ -18,7 +20,7 @@ SECTIONS
   .rdata : { *(.rdata .rdata.* .rdata$* .rodata .rodata.*) }
   .pdata$aviary : { *(.pdata .pdata.* .pdata$*) }
   .xdata : { *(.xdata .xdata.* .xdata$*) }
-  .tls$aviary : { *(.tls .tls$*) }
+  .tls$$aviary : { *(.tls .tls$*) }
   .bss : { *(.bss .bss.* .bss$*) *(COMMON) }
   .ctors : { *(.ctors .ctors.*) }
   .dtors : { *(.dtors .dtors.*) }
