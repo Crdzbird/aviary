@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- Windows x64 has a prebuilt engine.
+- Windows x64 and Intel Macs have a prebuilt engine.
+- `free()` can be called twice on every object, and an object dropped without
+  `free()` is released when it is garbage collected. Callbacks are released
+  with their object.
+- What a callback throws is reported as a process warning instead of being
+  dropped, and an empty result is an empty Buffer instead of an error.
 - `CIPHERBIRD_LIBRARY` is gone: every engine is self contained. On Windows the
   loader opens `aviary_c.dll`, the name the engine has.
 - The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL
