@@ -1,22 +1,16 @@
 package aviary;
 
-import java.lang.foreign.*;
 import java.nio.charset.StandardCharsets;
-import static java.lang.foreign.ValueLayout.*;
+
+import static aviary.NativeType.*;
 
 /**
- * Aviary JVM binding (Java FFM / Panama). Drives the full node - create a
- * chain, accounts, transfer, produce blocks, stream events, metrics, light-client
+ * Aviary for the JVM and Android. Drives the full node - create a chain,
+ * accounts, transfer, produce blocks, stream events, metrics, light-client
  * verification - plus EVM/Bitcoin/Solana interop, over the C ABI. Usable from
  * Java and Kotlin alike.
  */
 public final class Aviary implements AutoCloseable {
-    private final Linker linker = Linker.nativeLinker();
-    private final SymbolLookup lib;
-    private final NativeFunction.Releases releases;
-
-    static final MemoryLayout RES = NativeFunction.RESULT;
-
     private final NativeFunction init, version, backend, nodeNew, nodeFree, newAccount, addr, credit,
             submit, submitFee, produce, height, balance, nonce, mempool, stateRoot, drain, metrics, prove,
             verifyProof, ethAddr, btcAddr, solAddr,
@@ -56,270 +50,268 @@ public final class Aviary implements AutoCloseable {
             treeSnapshot, treeRestore;
 
     public Aviary() {
-        lib = SymbolLookup.libraryLookup(NativeLoader.resolve(), Arena.global());
-        releases   = NativeFunction.Releases.of(linker, lib);
-        init       = h("aviary_init", FunctionDescriptor.of(JAVA_INT));
-        version    = h("aviary_version", FunctionDescriptor.of(ADDRESS));
-        backend    = h("aviary_crypto_backend_version", FunctionDescriptor.of(ADDRESS));
-        nodeNew    = h("aviary_node_new", FunctionDescriptor.of(ADDRESS, JAVA_LONG));
-        nodeFree   = h("aviary_node_free", FunctionDescriptor.ofVoid(ADDRESS));
-        newAccount = h("aviary_node_new_account", FunctionDescriptor.of(RES, ADDRESS));
-        addr       = h("aviary_account_address", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        credit     = h("aviary_node_credit", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        submit     = h("aviary_node_submit_transfer", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        submitFee  = h("aviary_node_submit_transfer_fee", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG, JAVA_LONG));
-        newAccountHybrid = h("aviary_node_new_account_hybrid", FunctionDescriptor.of(RES, ADDRESS));
-        submitHybrid = h("aviary_node_submit_transfer_hybrid", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        produce    = h("aviary_node_produce_block", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS));
-        height     = h("aviary_node_height", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        balance    = h("aviary_node_balance", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS));
-        nonce      = h("aviary_node_nonce", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS));
-        mempool    = h("aviary_node_mempool_size", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        stateRoot  = h("aviary_node_state_root", FunctionDescriptor.of(RES, ADDRESS));
-        drain      = h("aviary_node_drain_events", FunctionDescriptor.of(RES, ADDRESS));
-        metrics    = h("aviary_node_metrics", FunctionDescriptor.of(RES, ADDRESS));
-        prove      = h("aviary_node_prove_account", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        verifyProof= h("aviary_verify_state_proof", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        ethAddr    = h("aviary_eth_address", FunctionDescriptor.of(RES, ADDRESS));
-        btcAddr    = h("aviary_btc_address", FunctionDescriptor.of(RES, ADDRESS));
-        solAddr    = h("aviary_sol_address", FunctionDescriptor.of(RES, ADDRESS));
-        ksNew      = h("aviary_keystore_new", FunctionDescriptor.of(ADDRESS, ADDRESS));
-        ksAdd      = h("aviary_keystore_add_account", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS));
-        ksReveal   = h("aviary_keystore_reveal", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        ksSerialise= h("aviary_keystore_serialise", FunctionDescriptor.of(RES, ADDRESS));
-        ksLoad     = h("aviary_keystore_load", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
-        ksUnlock   = h("aviary_keystore_unlock", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
-        ksUnlocked = h("aviary_keystore_unlocked", FunctionDescriptor.of(JAVA_INT, ADDRESS));
-        ksFree     = h("aviary_keystore_free", FunctionDescriptor.ofVoid(ADDRESS));
-        kemKeygen  = h("aviary_hybrid_kem_keygen", FunctionDescriptor.of(RES));
-        pSealPass  = h("aviary_portable_seal_passphrase", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        pOpenPass  = h("aviary_portable_open_passphrase", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS));
-        pSealTo    = h("aviary_portable_seal_to", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        pOpenTo    = h("aviary_portable_open_to", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        pSealSigned= h("aviary_portable_seal_signed_to", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        pOpenSigned= h("aviary_portable_open_signed_from", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        thCreate   = h("aviary_threshold_create", FunctionDescriptor.of(RES, JAVA_SHORT, JAVA_SHORT));
-        thInfo     = h("aviary_threshold_share_info", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        thSeal     = h("aviary_threshold_share_seal", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        thUnseal   = h("aviary_threshold_share_unseal", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS));
-        thCommit   = h("aviary_threshold_commit", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        thCerNew   = h("aviary_threshold_ceremony_new", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        thCerFree  = h("aviary_threshold_ceremony_free", FunctionDescriptor.ofVoid(ADDRESS));
-        thSign     = h("aviary_threshold_sign", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
-        thVerify   = h("aviary_threshold_verify_share", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_SHORT, ADDRESS, ADDRESS));
-        thAgg      = h("aviary_threshold_aggregate", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
-        asDescribe = h("aviary_assurance_describe", FunctionDescriptor.of(RES, JAVA_SHORT));
-        txEncode   = h("aviary_tx_encode", FunctionDescriptor.of(RES, JAVA_BYTE, JAVA_LONG, JAVA_BYTE, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        smSeal     = h("aviary_sealed_tx_seal", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        smNew      = h("aviary_sealed_mempool_new", FunctionDescriptor.of(ADDRESS, JAVA_LONG));
-        smAdd      = h("aviary_sealed_mempool_add", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        smSize     = h("aviary_sealed_mempool_size", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        smReveal   = h("aviary_sealed_mempool_reveal", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG, JAVA_LONG));
-        smFree     = h("aviary_sealed_mempool_free", FunctionDescriptor.ofVoid(ADDRESS));
-        bbsKeygen  = h("aviary_bbs_keygen", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        credPolicyEncode = h("aviary_credential_policy_encode", FunctionDescriptor.of(RES, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_INT, JAVA_BYTE));
-        credPolicyHash = h("aviary_credential_policy_hash", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        credIssue  = h("aviary_credential_issue", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_BYTE, JAVA_LONG, JAVA_INT));
-        credPresent = h("aviary_credential_present", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        credGateNew = h("aviary_credential_gate_new", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
-        credGateRevoke = h("aviary_credential_gate_revoke_epoch", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT));
-        credGateAdmit = h("aviary_credential_gate_admit", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        credGateFree = h("aviary_credential_gate_free", FunctionDescriptor.ofVoid(ADDRESS));
-        credPolicyEncodeEx = h("aviary_credential_policy_encode_ex", FunctionDescriptor.of(RES, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_INT, JAVA_BYTE, JAVA_BYTE));
-        membershipCommit = h("aviary_membership_commit", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        blindIssue = h("aviary_blind_issue", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_BYTE, JAVA_LONG, JAVA_INT));
-        finalizeMembership = h("aviary_finalize_membership", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        credPresentPseud = h("aviary_credential_present_pseudonymous", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        credGateAdmitPseud = h("aviary_credential_gate_admit_pseudonymous", FunctionDescriptor.of(RES, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        credGateRevokeNym = h("aviary_credential_gate_revoke_nym", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, JAVA_LONG));
-        credGateNoteAdmission = h("aviary_credential_gate_note_admission", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        blsKeygen  = h("aviary_bls_keygen", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        bpEncode   = h("aviary_blueprint_encode", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
-        bpHash     = h("aviary_blueprint_hash", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        registryIds = h("aviary_registry_ids", FunctionDescriptor.of(RES, JAVA_BYTE));
-        genesisBuild = h("aviary_genesis_build", FunctionDescriptor.of(RES, JAVA_LONG, JAVA_LONG, JAVA_SHORT, JAVA_BYTE, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG));
-        genesisCommitBp = h("aviary_genesis_commit_blueprint", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        genesisHash = h("aviary_genesis_hash", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        chainAssemble = h("aviary_chain_assemble", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        chainHeight = h("aviary_chain_height", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        chainBlueprint = h("aviary_chain_blueprint", FunctionDescriptor.of(RES, ADDRESS));
-        chainPropose = h("aviary_chain_propose", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        chainSeal  = h("aviary_chain_seal", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        chainMine  = h("aviary_chain_mine", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        chainSubmit = h("aviary_chain_submit", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        chainFree  = h("aviary_chain_free", FunctionDescriptor.ofVoid(ADDRESS));
-        chainDrainEvents = h("aviary_chain_drain_events", FunctionDescriptor.of(RES, ADDRESS));
-        chainSetEventHook = h("aviary_chain_set_event_hook", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS));
-        chainMetrics = h("aviary_chain_metrics", FunctionDescriptor.of(RES, ADDRESS));
-        chainChainId = h("aviary_chain_chain_id", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        ksSignRecord = h("aviary_keystore_sign_record", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_BYTE, ADDRESS, JAVA_LONG));
-        recordTxSignHybrid = h("aviary_record_tx_sign_hybrid", FunctionDescriptor.of(RES, JAVA_LONG, JAVA_LONG, ADDRESS, JAVA_BYTE, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        peerRecordSign = h("aviary_peer_record_sign", FunctionDescriptor.of(RES, JAVA_INT, ADDRESS, JAVA_SHORT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        peerRecordVerify = h("aviary_peer_record_verify", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
-        peerRecordFields = h("aviary_peer_record_fields", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        bookNew = h("aviary_address_book_new", FunctionDescriptor.of(ADDRESS));
-        bookDecode = h("aviary_address_book_decode", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
-        bookEncode = h("aviary_address_book_encode", FunctionDescriptor.of(RES, ADDRESS));
-        bookAdd = h("aviary_address_book_add", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        bookMerge = h("aviary_address_book_merge", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG));
-        bookGet = h("aviary_address_book_get", FunctionDescriptor.of(RES, ADDRESS, JAVA_INT));
-        bookContains = h("aviary_address_book_contains", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
-        bookSize = h("aviary_address_book_size", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        bookRecords = h("aviary_address_book_records", FunctionDescriptor.of(RES, ADDRESS));
-        bookFree = h("aviary_address_book_free", FunctionDescriptor.ofVoid(ADDRESS));
-        noiseIdentity = h("aviary_noise_identity_generate", FunctionDescriptor.of(RES));
-        noiseInitiate = h("aviary_noise_initiate", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        noiseAccept = h("aviary_noise_accept", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        noiseMessage = h("aviary_noise_handshake_message", FunctionDescriptor.of(RES, ADDRESS));
-        noiseCompleteInit = h("aviary_noise_complete_initiator", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        noiseCompleteResp = h("aviary_noise_complete_responder", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        noiseProof = h("aviary_noise_identity_proof", FunctionDescriptor.of(RES, ADDRESS));
-        noiseVerifyProof = h("aviary_noise_verify_identity_proof", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        noiseOpen = h("aviary_noise_open", FunctionDescriptor.of(JAVA_INT, ADDRESS));
-        noisePeerIdentity = h("aviary_noise_peer_identity", FunctionDescriptor.of(RES, ADDRESS));
-        noisePeerStatic = h("aviary_noise_peer_static", FunctionDescriptor.of(RES, ADDRESS));
-        noiseHash = h("aviary_noise_handshake_hash", FunctionDescriptor.of(RES, ADDRESS));
-        noiseEncrypt = h("aviary_noise_encrypt", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        noiseDecrypt = h("aviary_noise_decrypt", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        noiseFree = h("aviary_noise_free", FunctionDescriptor.ofVoid(ADDRESS));
-        admChallenge = h("aviary_admission_challenge", FunctionDescriptor.of(RES, JAVA_INT));
-        admAnswer = h("aviary_admission_answer", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        admGranted = h("aviary_admission_granted", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        chainStateRoot = h("aviary_chain_state_root", FunctionDescriptor.of(RES, ADDRESS));
-        chainAddTx = h("aviary_chain_add_tx", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        chainPendingCount = h("aviary_chain_pending_count", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        chainRecord = h("aviary_chain_record", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        chainRecordNonce = h("aviary_chain_record_nonce", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS));
-        chainProveRecord = h("aviary_chain_prove_record", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        recordTxSign = h("aviary_record_tx_sign", FunctionDescriptor.of(RES, JAVA_LONG, JAVA_LONG, ADDRESS, JAVA_BYTE, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        recordFromProofH = h("aviary_record_from_proof", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        addressOfH = h("aviary_address_of", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        regAddEngine = h("aviary_registry_add_engine", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT));
-        regAddProposer = h("aviary_registry_add_proposer", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-        genesisHeaderH = h("aviary_genesis_header", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        childRegEncode = h("aviary_child_registration_encode", FunctionDescriptor.of(RES, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG, JAVA_BYTE));
-        subchainPolicyEncode = h("aviary_subchain_policy_encode", FunctionDescriptor.of(RES, JAVA_SHORT, JAVA_BYTE, JAVA_SHORT, JAVA_SHORT, ADDRESS, JAVA_LONG));
-        genesisCommitSubchains = h("aviary_genesis_commit_subchain_policy", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        genesisCommitBinding = h("aviary_genesis_commit_parent_binding", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, JAVA_LONG, ADDRESS));
-        blockHeaderH = h("aviary_block_header", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        headerSubchainRootH = h("aviary_header_subchain_root", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        certifiedHeaderEncode = h("aviary_certified_header_encode", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        anchorEncode = h("aviary_anchor_encode", FunctionDescriptor.of(RES, JAVA_LONG, ADDRESS, JAVA_LONG));
-        chainProposeAnchored = h("aviary_chain_propose_anchored", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        chainCertify = h("aviary_chain_certify", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        chainChildTip = h("aviary_chain_child_tip", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        chainSubchainHop = h("aviary_chain_subchain_hop", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        chainProveAccount = h("aviary_chain_prove_account", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        subchainProofEncode = h("aviary_subchain_proof_encode", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        subchainProofVerify = h("aviary_subchain_proof_verify", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        chainScheduleValidators = h("aviary_chain_schedule_validators", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
-        chainValidatorsH = h("aviary_chain_validators", FunctionDescriptor.of(RES, ADDRESS));
-        lcNew = h("aviary_light_client_new", FunctionDescriptor.of(ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        lcAccept = h("aviary_light_client_accept", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        lcAcceptSkipping = h("aviary_light_client_accept_skipping", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        lcHeight = h("aviary_light_client_height", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        lcTip = h("aviary_light_client_tip", FunctionDescriptor.of(RES, ADDRESS));
-        lcValidators = h("aviary_light_client_validators", FunctionDescriptor.of(RES, ADDRESS));
-        lcSetTrust = h("aviary_light_client_set_trust_level", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, JAVA_INT));
-        lcSetMaxSkip = h("aviary_light_client_set_max_skip", FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG));
-        lcFree = h("aviary_light_client_free", FunctionDescriptor.ofVoid(ADDRESS));
-        treeNodeEncode = h("aviary_chain_tree_node_encode", FunctionDescriptor.of(RES, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_SHORT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, JAVA_SHORT, JAVA_SHORT, ADDRESS, JAVA_LONG));
-        treeSpecError = h("aviary_chain_tree_spec_error", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        treeBuild = h("aviary_chain_tree_build", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
-        treeChainIds = h("aviary_chain_tree_chain_ids", FunctionDescriptor.of(RES, ADDRESS));
-        treeHeight = h("aviary_chain_tree_height", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_LONG));
-        treeGenesis = h("aviary_chain_tree_genesis", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        treeTip = h("aviary_chain_tree_tip", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        treePending = h("aviary_chain_tree_pending_anchors", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
-        treeProduce = h("aviary_chain_tree_produce", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, JAVA_LONG));
-        treeProve = h("aviary_chain_tree_prove_account", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS));
-        treeVerify = h("aviary_chain_tree_verify", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        treeSetTxSource = h("aviary_chain_tree_set_tx_source", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS));
-        treeSetFinalized = h("aviary_chain_tree_set_finalized_hook", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS));
-        treeFree = h("aviary_chain_tree_free", FunctionDescriptor.ofVoid(ADDRESS));
-        nodeSetEventHook = h("aviary_node_set_event_hook", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS));
-        nodeSnapshot = h("aviary_node_snapshot", FunctionDescriptor.of(RES, ADDRESS));
-        nodeRestore = h("aviary_node_restore", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
-        nodeRestoreReplay = h("aviary_node_restore_replay", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG));
-        nodeNextNonce = h("aviary_node_next_nonce", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS));
-        nodeBlockAt = h("aviary_node_block_at", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        nodeSubmitTx = h("aviary_node_submit_tx", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        nodeSubmitKs = h("aviary_node_submit_transfer_keystore", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, JAVA_LONG, JAVA_LONG));
-        ksSign = h("aviary_keystore_sign_transfer", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, JAVA_LONG, JAVA_LONG, JAVA_LONG));
-        ksPublicKey = h("aviary_keystore_public_key", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        ksHas = h("aviary_keystore_has", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
-        ksAddresses = h("aviary_keystore_addresses", FunctionDescriptor.of(RES, ADDRESS));
-        ksLock = h("aviary_keystore_lock", FunctionDescriptor.ofVoid(ADDRESS));
-        netNew = h("aviary_net_node_new", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_LONG));
-        netAddPeer = h("aviary_net_node_add_peer", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT));
-        netSetTxs = h("aviary_net_node_set_transactions", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        netStart = h("aviary_net_node_start", FunctionDescriptor.of(RES, ADDRESS));
-        netOnGossip = h("aviary_net_node_on_gossip", FunctionDescriptor.of(RES, ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG));
-        netOnTimeout = h("aviary_net_node_on_timeout", FunctionDescriptor.of(RES, ADDRESS, JAVA_BYTE, JAVA_INT));
-        netAdvance = h("aviary_net_node_advance", FunctionDescriptor.of(RES, ADDRESS));
-        netCommitted = h("aviary_net_node_committed", FunctionDescriptor.of(JAVA_INT, ADDRESS));
-        netHeight = h("aviary_net_node_height", FunctionDescriptor.of(JAVA_LONG, ADDRESS));
-        netPeerBanned = h("aviary_net_node_peer_banned", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
-        netReplayLog = h("aviary_net_node_replay_log", FunctionDescriptor.of(RES, ADDRESS));
-        netTip = h("aviary_net_node_tip", FunctionDescriptor.of(RES, ADDRESS));
-        netStateRoot = h("aviary_net_node_state_root", FunctionDescriptor.of(RES, ADDRESS));
-        netBalance = h("aviary_net_node_balance", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS));
-        netProve = h("aviary_net_node_prove_account", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        netRecordH = h("aviary_net_node_record", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        netRecordNonceH = h("aviary_net_node_record_nonce", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS));
-        netProveRecordH = h("aviary_net_node_prove_record", FunctionDescriptor.of(RES, ADDRESS, ADDRESS));
-        netFree = h("aviary_net_node_free", FunctionDescriptor.ofVoid(ADDRESS));
-        netDrainEvents = h("aviary_net_node_drain_events", FunctionDescriptor.of(RES, ADDRESS));
-        netSetEventHook = h("aviary_net_node_set_event_hook", FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, ADDRESS));
-        netMetrics = h("aviary_net_node_metrics", FunctionDescriptor.of(RES, ADDRESS));
-        secIdentity = h("aviary_secure_identity_generate", FunctionDescriptor.of(RES));
-        secInitiate = h("aviary_secure_initiate", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        secAccept = h("aviary_secure_accept", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        secHandshake = h("aviary_secure_handshake_message", FunctionDescriptor.of(RES, ADDRESS));
-        secComplete = h("aviary_secure_complete", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        secOpen = h("aviary_secure_open", FunctionDescriptor.of(JAVA_INT, ADDRESS));
-        secPeer = h("aviary_secure_peer_identity", FunctionDescriptor.of(RES, ADDRESS));
-        secEncrypt = h("aviary_secure_encrypt", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        secDecrypt = h("aviary_secure_decrypt", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        secFree = h("aviary_secure_free", FunctionDescriptor.ofVoid(ADDRESS));
-        hashH = h("aviary_hash", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        encodedHeaderHashH = h("aviary_encoded_header_hash", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        registrarEncode = h("aviary_registrar_encode", FunctionDescriptor.of(RES, JAVA_BYTE, ADDRESS, JAVA_LONG));
-        dynPolicyEncode = h("aviary_dynamic_subchain_policy_encode", FunctionDescriptor.of(RES, JAVA_BYTE, JAVA_INT, JAVA_SHORT, JAVA_SHORT, JAVA_SHORT, JAVA_BYTE, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        opRegisterH = h("aviary_subchain_op_register", FunctionDescriptor.of(RES, JAVA_INT, JAVA_LONG, ADDRESS, JAVA_LONG));
-        opCloseH = h("aviary_subchain_op_close", FunctionDescriptor.of(RES, JAVA_INT, JAVA_LONG, JAVA_LONG, JAVA_LONG, ADDRESS));
-        opSetRegistrarsH = h("aviary_subchain_op_set_registrars", FunctionDescriptor.of(RES, JAVA_INT, JAVA_LONG, JAVA_BYTE, ADDRESS, JAVA_LONG));
-        opDigestH = h("aviary_subchain_op_digest", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, JAVA_LONG, ADDRESS));
-        opSignH = h("aviary_subchain_op_sign", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, JAVA_LONG, ADDRESS, JAVA_SHORT, JAVA_BYTE, ADDRESS, JAVA_LONG));
-        opAddApprovalH = h("aviary_subchain_op_add_approval", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, JAVA_SHORT, ADDRESS, JAVA_LONG));
-        chainProposeSubchain = h("aviary_chain_propose_subchain", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        chainRegistryCounts = h("aviary_chain_registry_counts", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
-        chainChildRecord = h("aviary_chain_child_record", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        chainChildProof = h("aviary_chain_child_proof", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        childProofVerify = h("aviary_child_proof_verify", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_LONG));
-        chainPendingAnchor = h("aviary_chain_pending_anchor", FunctionDescriptor.of(RES, ADDRESS, ADDRESS, JAVA_SHORT));
-        chainSubchainHopV2 = h("aviary_chain_subchain_hop_v2", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        subchainProofV2Encode = h("aviary_subchain_proof_v2_encode", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        subchainProofV2Verify = h("aviary_subchain_proof_v2_verify", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG));
-        chainTipH = h("aviary_chain_tip", FunctionDescriptor.of(RES, ADDRESS));
-        chainSnapshotH = h("aviary_chain_snapshot", FunctionDescriptor.of(RES, ADDRESS));
-        chainRestoreH = h("aviary_chain_restore", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        chainSnapshotErrorH = h("aviary_chain_snapshot_error", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        chainArchiveEnable = h("aviary_chain_archive_enable", FunctionDescriptor.of(JAVA_INT, ADDRESS));
-        chainArchiveRange = h("aviary_chain_archive_range", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-        chainArchivedBlock = h("aviary_chain_archived_block", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        chainArchivedCert = h("aviary_chain_archived_certificate", FunctionDescriptor.of(RES, ADDRESS, JAVA_LONG));
-        chainArchivePrune = h("aviary_chain_archive_prune", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_LONG));
-        treeSnapshot = h("aviary_chain_tree_snapshot", FunctionDescriptor.of(RES, ADDRESS));
-        treeRestore = h("aviary_chain_tree_restore", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
+        init       = new NativeFunction("aviary_init", INT);
+        version    = new NativeFunction("aviary_version", TEXT);
+        backend    = new NativeFunction("aviary_crypto_backend_version", TEXT);
+        nodeNew    = new NativeFunction("aviary_node_new", ADDRESS, LONG);
+        nodeFree   = new NativeFunction("aviary_node_free", VOID, ADDRESS);
+        newAccount = new NativeFunction("aviary_node_new_account", BUFFER, ADDRESS);
+        addr       = new NativeFunction("aviary_account_address", BUFFER, ADDRESS, LONG);
+        credit     = new NativeFunction("aviary_node_credit", INT, ADDRESS, ADDRESS, LONG);
+        submit     = new NativeFunction("aviary_node_submit_transfer", BUFFER, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        submitFee  = new NativeFunction("aviary_node_submit_transfer_fee", BUFFER, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, LONG, LONG);
+        newAccountHybrid = new NativeFunction("aviary_node_new_account_hybrid", BUFFER, ADDRESS);
+        submitHybrid = new NativeFunction("aviary_node_submit_transfer_hybrid", BUFFER, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        produce    = new NativeFunction("aviary_node_produce_block", INT, ADDRESS, LONG, ADDRESS);
+        height     = new NativeFunction("aviary_node_height", LONG, ADDRESS);
+        balance    = new NativeFunction("aviary_node_balance", LONG, ADDRESS, ADDRESS);
+        nonce      = new NativeFunction("aviary_node_nonce", LONG, ADDRESS, ADDRESS);
+        mempool    = new NativeFunction("aviary_node_mempool_size", LONG, ADDRESS);
+        stateRoot  = new NativeFunction("aviary_node_state_root", BUFFER, ADDRESS);
+        drain      = new NativeFunction("aviary_node_drain_events", BUFFER, ADDRESS);
+        metrics    = new NativeFunction("aviary_node_metrics", BUFFER, ADDRESS);
+        prove      = new NativeFunction("aviary_node_prove_account", BUFFER, ADDRESS, ADDRESS);
+        verifyProof= new NativeFunction("aviary_verify_state_proof", INT, ADDRESS, ADDRESS, LONG);
+        ethAddr    = new NativeFunction("aviary_eth_address", BUFFER, ADDRESS);
+        btcAddr    = new NativeFunction("aviary_btc_address", BUFFER, ADDRESS);
+        solAddr    = new NativeFunction("aviary_sol_address", BUFFER, ADDRESS);
+        ksNew      = new NativeFunction("aviary_keystore_new", ADDRESS, ADDRESS);
+        ksAdd      = new NativeFunction("aviary_keystore_add_account", INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, ADDRESS);
+        ksReveal   = new NativeFunction("aviary_keystore_reveal", BUFFER, ADDRESS, ADDRESS);
+        ksSerialise= new NativeFunction("aviary_keystore_serialise", BUFFER, ADDRESS);
+        ksLoad     = new NativeFunction("aviary_keystore_load", ADDRESS, ADDRESS, LONG);
+        ksUnlock   = new NativeFunction("aviary_keystore_unlock", INT, ADDRESS, ADDRESS);
+        ksUnlocked = new NativeFunction("aviary_keystore_unlocked", INT, ADDRESS);
+        ksFree     = new NativeFunction("aviary_keystore_free", VOID, ADDRESS);
+        kemKeygen  = new NativeFunction("aviary_hybrid_kem_keygen", BUFFER);
+        pSealPass  = new NativeFunction("aviary_portable_seal_passphrase", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        pOpenPass  = new NativeFunction("aviary_portable_open_passphrase", BUFFER, ADDRESS, LONG, ADDRESS);
+        pSealTo    = new NativeFunction("aviary_portable_seal_to", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        pOpenTo    = new NativeFunction("aviary_portable_open_to", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        pSealSigned= new NativeFunction("aviary_portable_seal_signed_to", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        pOpenSigned= new NativeFunction("aviary_portable_open_signed_from", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        thCreate   = new NativeFunction("aviary_threshold_create", BUFFER, SHORT, SHORT);
+        thInfo     = new NativeFunction("aviary_threshold_share_info", BUFFER, ADDRESS, LONG);
+        thSeal     = new NativeFunction("aviary_threshold_share_seal", BUFFER, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        thUnseal   = new NativeFunction("aviary_threshold_share_unseal", BUFFER, ADDRESS, LONG, ADDRESS);
+        thCommit   = new NativeFunction("aviary_threshold_commit", BUFFER, ADDRESS, LONG);
+        thCerNew   = new NativeFunction("aviary_threshold_ceremony_new", ADDRESS, ADDRESS, ADDRESS, LONG, ADDRESS, LONG);
+        thCerFree  = new NativeFunction("aviary_threshold_ceremony_free", VOID, ADDRESS);
+        thSign     = new NativeFunction("aviary_threshold_sign", BUFFER, ADDRESS, ADDRESS, LONG, ADDRESS);
+        thVerify   = new NativeFunction("aviary_threshold_verify_share", INT, ADDRESS, SHORT, ADDRESS, ADDRESS);
+        thAgg      = new NativeFunction("aviary_threshold_aggregate", BUFFER, ADDRESS, ADDRESS, ADDRESS, LONG);
+        asDescribe = new NativeFunction("aviary_assurance_describe", BUFFER, SHORT);
+        txEncode   = new NativeFunction("aviary_tx_encode", BUFFER, BYTE, LONG, BYTE, LONG, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        smSeal     = new NativeFunction("aviary_sealed_tx_seal", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        smNew      = new NativeFunction("aviary_sealed_mempool_new", ADDRESS, LONG);
+        smAdd      = new NativeFunction("aviary_sealed_mempool_add", INT, ADDRESS, ADDRESS, LONG);
+        smSize     = new NativeFunction("aviary_sealed_mempool_size", LONG, ADDRESS);
+        smReveal   = new NativeFunction("aviary_sealed_mempool_reveal", BUFFER, ADDRESS, ADDRESS, LONG, LONG);
+        smFree     = new NativeFunction("aviary_sealed_mempool_free", VOID, ADDRESS);
+        bbsKeygen  = new NativeFunction("aviary_bbs_keygen", BUFFER, ADDRESS, LONG);
+        credPolicyEncode = new NativeFunction("aviary_credential_policy_encode", BUFFER, LONG, ADDRESS, LONG, ADDRESS, LONG, INT, BYTE);
+        credPolicyHash = new NativeFunction("aviary_credential_policy_hash", BUFFER, ADDRESS, LONG);
+        credIssue  = new NativeFunction("aviary_credential_issue", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, BYTE, LONG, INT);
+        credPresent = new NativeFunction("aviary_credential_present", BUFFER, ADDRESS, LONG, ADDRESS, LONG, INT, ADDRESS, ADDRESS, LONG);
+        credGateNew = new NativeFunction("aviary_credential_gate_new", ADDRESS, ADDRESS, LONG);
+        credGateRevoke = new NativeFunction("aviary_credential_gate_revoke_epoch", VOID, ADDRESS, INT);
+        credGateAdmit = new NativeFunction("aviary_credential_gate_admit", INT, ADDRESS, INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        credGateFree = new NativeFunction("aviary_credential_gate_free", VOID, ADDRESS);
+        credPolicyEncodeEx = new NativeFunction("aviary_credential_policy_encode_ex", BUFFER, LONG, ADDRESS, LONG, ADDRESS, LONG, INT, BYTE, BYTE);
+        membershipCommit = new NativeFunction("aviary_membership_commit", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        blindIssue = new NativeFunction("aviary_blind_issue", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, BYTE, LONG, INT);
+        finalizeMembership = new NativeFunction("aviary_finalize_membership", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        credPresentPseud = new NativeFunction("aviary_credential_present_pseudonymous", BUFFER, ADDRESS, LONG, ADDRESS, LONG, INT, ADDRESS, ADDRESS, LONG);
+        credGateAdmitPseud = new NativeFunction("aviary_credential_gate_admit_pseudonymous", BUFFER, ADDRESS, INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        credGateRevokeNym = new NativeFunction("aviary_credential_gate_revoke_nym", VOID, ADDRESS, ADDRESS, LONG);
+        credGateNoteAdmission = new NativeFunction("aviary_credential_gate_note_admission", INT, ADDRESS, INT, ADDRESS, ADDRESS, LONG);
+        blsKeygen  = new NativeFunction("aviary_bls_keygen", BUFFER, ADDRESS, LONG);
+        bpEncode   = new NativeFunction("aviary_blueprint_encode", BUFFER, ADDRESS, ADDRESS, ADDRESS, ADDRESS, LONG);
+        bpHash     = new NativeFunction("aviary_blueprint_hash", BUFFER, ADDRESS, LONG);
+        registryIds = new NativeFunction("aviary_registry_ids", BUFFER, BYTE);
+        genesisBuild = new NativeFunction("aviary_genesis_build", BUFFER, LONG, LONG, SHORT, BYTE, ADDRESS, ADDRESS, LONG, ADDRESS, ADDRESS, LONG);
+        genesisCommitBp = new NativeFunction("aviary_genesis_commit_blueprint", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        genesisHash = new NativeFunction("aviary_genesis_hash", BUFFER, ADDRESS, LONG);
+        chainAssemble = new NativeFunction("aviary_chain_assemble", ADDRESS, ADDRESS, LONG, INT, ADDRESS, LONG, ADDRESS, LONG);
+        chainHeight = new NativeFunction("aviary_chain_height", LONG, ADDRESS);
+        chainBlueprint = new NativeFunction("aviary_chain_blueprint", BUFFER, ADDRESS);
+        chainPropose = new NativeFunction("aviary_chain_propose", BUFFER, ADDRESS, LONG);
+        chainSeal  = new NativeFunction("aviary_chain_seal", BUFFER, ADDRESS, ADDRESS, LONG);
+        chainMine  = new NativeFunction("aviary_chain_mine", BUFFER, ADDRESS, ADDRESS, LONG);
+        chainSubmit = new NativeFunction("aviary_chain_submit", INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG);
+        chainFree  = new NativeFunction("aviary_chain_free", VOID, ADDRESS);
+        chainDrainEvents = new NativeFunction("aviary_chain_drain_events", BUFFER, ADDRESS);
+        chainSetEventHook = new NativeFunction("aviary_chain_set_event_hook", VOID, ADDRESS, ADDRESS, ADDRESS);
+        chainMetrics = new NativeFunction("aviary_chain_metrics", BUFFER, ADDRESS);
+        chainChainId = new NativeFunction("aviary_chain_chain_id", LONG, ADDRESS);
+        ksSignRecord = new NativeFunction("aviary_keystore_sign_record", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, BYTE, ADDRESS, LONG);
+        recordTxSignHybrid = new NativeFunction("aviary_record_tx_sign_hybrid", BUFFER, LONG, LONG, ADDRESS, BYTE, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        peerRecordSign = new NativeFunction("aviary_peer_record_sign", BUFFER, INT, ADDRESS, SHORT, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        peerRecordVerify = new NativeFunction("aviary_peer_record_verify", INT, ADDRESS, LONG);
+        peerRecordFields = new NativeFunction("aviary_peer_record_fields", BUFFER, ADDRESS, LONG);
+        bookNew = new NativeFunction("aviary_address_book_new", ADDRESS);
+        bookDecode = new NativeFunction("aviary_address_book_decode", ADDRESS, ADDRESS, LONG);
+        bookEncode = new NativeFunction("aviary_address_book_encode", BUFFER, ADDRESS);
+        bookAdd = new NativeFunction("aviary_address_book_add", INT, ADDRESS, ADDRESS, LONG);
+        bookMerge = new NativeFunction("aviary_address_book_merge", LONG, ADDRESS, ADDRESS, LONG);
+        bookGet = new NativeFunction("aviary_address_book_get", BUFFER, ADDRESS, INT);
+        bookContains = new NativeFunction("aviary_address_book_contains", INT, ADDRESS, INT);
+        bookSize = new NativeFunction("aviary_address_book_size", LONG, ADDRESS);
+        bookRecords = new NativeFunction("aviary_address_book_records", BUFFER, ADDRESS);
+        bookFree = new NativeFunction("aviary_address_book_free", VOID, ADDRESS);
+        noiseIdentity = new NativeFunction("aviary_noise_identity_generate", BUFFER);
+        noiseInitiate = new NativeFunction("aviary_noise_initiate", ADDRESS, ADDRESS, LONG, ADDRESS, LONG);
+        noiseAccept = new NativeFunction("aviary_noise_accept", ADDRESS, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        noiseMessage = new NativeFunction("aviary_noise_handshake_message", BUFFER, ADDRESS);
+        noiseCompleteInit = new NativeFunction("aviary_noise_complete_initiator", BUFFER, ADDRESS, ADDRESS, LONG);
+        noiseCompleteResp = new NativeFunction("aviary_noise_complete_responder", INT, ADDRESS, ADDRESS, LONG);
+        noiseProof = new NativeFunction("aviary_noise_identity_proof", BUFFER, ADDRESS);
+        noiseVerifyProof = new NativeFunction("aviary_noise_verify_identity_proof", INT, ADDRESS, ADDRESS, LONG);
+        noiseOpen = new NativeFunction("aviary_noise_open", INT, ADDRESS);
+        noisePeerIdentity = new NativeFunction("aviary_noise_peer_identity", BUFFER, ADDRESS);
+        noisePeerStatic = new NativeFunction("aviary_noise_peer_static", BUFFER, ADDRESS);
+        noiseHash = new NativeFunction("aviary_noise_handshake_hash", BUFFER, ADDRESS);
+        noiseEncrypt = new NativeFunction("aviary_noise_encrypt", BUFFER, ADDRESS, ADDRESS, LONG);
+        noiseDecrypt = new NativeFunction("aviary_noise_decrypt", BUFFER, ADDRESS, ADDRESS, LONG);
+        noiseFree = new NativeFunction("aviary_noise_free", VOID, ADDRESS);
+        admChallenge = new NativeFunction("aviary_admission_challenge", BUFFER, INT);
+        admAnswer = new NativeFunction("aviary_admission_answer", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        admGranted = new NativeFunction("aviary_admission_granted", INT, ADDRESS, INT, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        chainStateRoot = new NativeFunction("aviary_chain_state_root", BUFFER, ADDRESS);
+        chainAddTx = new NativeFunction("aviary_chain_add_tx", BUFFER, ADDRESS, ADDRESS, LONG);
+        chainPendingCount = new NativeFunction("aviary_chain_pending_count", LONG, ADDRESS);
+        chainRecord = new NativeFunction("aviary_chain_record", BUFFER, ADDRESS, ADDRESS);
+        chainRecordNonce = new NativeFunction("aviary_chain_record_nonce", LONG, ADDRESS, ADDRESS);
+        chainProveRecord = new NativeFunction("aviary_chain_prove_record", BUFFER, ADDRESS, ADDRESS);
+        recordTxSign = new NativeFunction("aviary_record_tx_sign", BUFFER, LONG, LONG, ADDRESS, BYTE, ADDRESS, LONG, ADDRESS, LONG);
+        recordFromProofH = new NativeFunction("aviary_record_from_proof", BUFFER, ADDRESS, LONG);
+        addressOfH = new NativeFunction("aviary_address_of", BUFFER, ADDRESS, LONG);
+        regAddEngine = new NativeFunction("aviary_registry_add_engine", INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, INT);
+        regAddProposer = new NativeFunction("aviary_registry_add_proposer", INT, ADDRESS, ADDRESS, ADDRESS);
+        genesisHeaderH = new NativeFunction("aviary_genesis_header", BUFFER, ADDRESS, LONG);
+        childRegEncode = new NativeFunction("aviary_child_registration_encode", BUFFER, LONG, ADDRESS, LONG, ADDRESS, ADDRESS, LONG, BYTE);
+        subchainPolicyEncode = new NativeFunction("aviary_subchain_policy_encode", BUFFER, SHORT, BYTE, SHORT, SHORT, ADDRESS, LONG);
+        genesisCommitSubchains = new NativeFunction("aviary_genesis_commit_subchain_policy", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        genesisCommitBinding = new NativeFunction("aviary_genesis_commit_parent_binding", BUFFER, ADDRESS, LONG, LONG, ADDRESS);
+        blockHeaderH = new NativeFunction("aviary_block_header", BUFFER, ADDRESS, LONG);
+        headerSubchainRootH = new NativeFunction("aviary_header_subchain_root", BUFFER, ADDRESS, LONG);
+        certifiedHeaderEncode = new NativeFunction("aviary_certified_header_encode", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        anchorEncode = new NativeFunction("aviary_anchor_encode", BUFFER, LONG, ADDRESS, LONG);
+        chainProposeAnchored = new NativeFunction("aviary_chain_propose_anchored", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        chainCertify = new NativeFunction("aviary_chain_certify", BUFFER, ADDRESS, ADDRESS, LONG);
+        chainChildTip = new NativeFunction("aviary_chain_child_tip", BUFFER, ADDRESS, LONG);
+        chainSubchainHop = new NativeFunction("aviary_chain_subchain_hop", BUFFER, ADDRESS, LONG);
+        chainProveAccount = new NativeFunction("aviary_chain_prove_account", BUFFER, ADDRESS, ADDRESS);
+        subchainProofEncode = new NativeFunction("aviary_subchain_proof_encode", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        subchainProofVerify = new NativeFunction("aviary_subchain_proof_verify", INT, ADDRESS, ADDRESS, LONG);
+        chainScheduleValidators = new NativeFunction("aviary_chain_schedule_validators", INT, ADDRESS, ADDRESS, ADDRESS, LONG);
+        chainValidatorsH = new NativeFunction("aviary_chain_validators", BUFFER, ADDRESS);
+        lcNew = new NativeFunction("aviary_light_client_new", ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        lcAccept = new NativeFunction("aviary_light_client_accept", INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG);
+        lcAcceptSkipping = new NativeFunction("aviary_light_client_accept_skipping", INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        lcHeight = new NativeFunction("aviary_light_client_height", LONG, ADDRESS);
+        lcTip = new NativeFunction("aviary_light_client_tip", BUFFER, ADDRESS);
+        lcValidators = new NativeFunction("aviary_light_client_validators", BUFFER, ADDRESS);
+        lcSetTrust = new NativeFunction("aviary_light_client_set_trust_level", VOID, ADDRESS, INT, INT);
+        lcSetMaxSkip = new NativeFunction("aviary_light_client_set_max_skip", VOID, ADDRESS, LONG);
+        lcFree = new NativeFunction("aviary_light_client_free", VOID, ADDRESS);
+        treeNodeEncode = new NativeFunction("aviary_chain_tree_node_encode", BUFFER, LONG, ADDRESS, LONG, SHORT, ADDRESS, ADDRESS, LONG, ADDRESS, ADDRESS, ADDRESS, LONG, SHORT, SHORT, ADDRESS, LONG);
+        treeSpecError = new NativeFunction("aviary_chain_tree_spec_error", BUFFER, ADDRESS, LONG);
+        treeBuild = new NativeFunction("aviary_chain_tree_build", ADDRESS, ADDRESS, LONG);
+        treeChainIds = new NativeFunction("aviary_chain_tree_chain_ids", BUFFER, ADDRESS);
+        treeHeight = new NativeFunction("aviary_chain_tree_height", LONG, ADDRESS, LONG);
+        treeGenesis = new NativeFunction("aviary_chain_tree_genesis", BUFFER, ADDRESS, LONG);
+        treeTip = new NativeFunction("aviary_chain_tree_tip", BUFFER, ADDRESS, LONG);
+        treePending = new NativeFunction("aviary_chain_tree_pending_anchors", INT, ADDRESS, LONG);
+        treeProduce = new NativeFunction("aviary_chain_tree_produce", BUFFER, ADDRESS, LONG, LONG);
+        treeProve = new NativeFunction("aviary_chain_tree_prove_account", BUFFER, ADDRESS, LONG, ADDRESS);
+        treeVerify = new NativeFunction("aviary_chain_tree_verify", INT, ADDRESS, ADDRESS, LONG);
+        treeSetTxSource = new NativeFunction("aviary_chain_tree_set_tx_source", VOID, ADDRESS, ADDRESS, ADDRESS);
+        treeSetFinalized = new NativeFunction("aviary_chain_tree_set_finalized_hook", VOID, ADDRESS, ADDRESS, ADDRESS);
+        treeFree = new NativeFunction("aviary_chain_tree_free", VOID, ADDRESS);
+        nodeSetEventHook = new NativeFunction("aviary_node_set_event_hook", VOID, ADDRESS, ADDRESS, ADDRESS);
+        nodeSnapshot = new NativeFunction("aviary_node_snapshot", BUFFER, ADDRESS);
+        nodeRestore = new NativeFunction("aviary_node_restore", ADDRESS, ADDRESS, LONG);
+        nodeRestoreReplay = new NativeFunction("aviary_node_restore_replay", ADDRESS, ADDRESS, LONG);
+        nodeNextNonce = new NativeFunction("aviary_node_next_nonce", LONG, ADDRESS, ADDRESS);
+        nodeBlockAt = new NativeFunction("aviary_node_block_at", BUFFER, ADDRESS, LONG);
+        nodeSubmitTx = new NativeFunction("aviary_node_submit_tx", BUFFER, ADDRESS, ADDRESS, LONG);
+        nodeSubmitKs = new NativeFunction("aviary_node_submit_transfer_keystore", BUFFER, ADDRESS, ADDRESS, ADDRESS, ADDRESS, LONG, LONG, LONG);
+        ksSign = new NativeFunction("aviary_keystore_sign_transfer", BUFFER, ADDRESS, LONG, ADDRESS, ADDRESS, LONG, LONG, LONG);
+        ksPublicKey = new NativeFunction("aviary_keystore_public_key", BUFFER, ADDRESS, ADDRESS);
+        ksHas = new NativeFunction("aviary_keystore_has", INT, ADDRESS, ADDRESS);
+        ksAddresses = new NativeFunction("aviary_keystore_addresses", BUFFER, ADDRESS);
+        ksLock = new NativeFunction("aviary_keystore_lock", VOID, ADDRESS);
+        netNew = new NativeFunction("aviary_net_node_new", ADDRESS, ADDRESS, LONG, INT, ADDRESS, LONG, ADDRESS, LONG, LONG);
+        netAddPeer = new NativeFunction("aviary_net_node_add_peer", VOID, ADDRESS, INT);
+        netSetTxs = new NativeFunction("aviary_net_node_set_transactions", INT, ADDRESS, ADDRESS, LONG);
+        netStart = new NativeFunction("aviary_net_node_start", BUFFER, ADDRESS);
+        netOnGossip = new NativeFunction("aviary_net_node_on_gossip", BUFFER, ADDRESS, INT, ADDRESS, LONG);
+        netOnTimeout = new NativeFunction("aviary_net_node_on_timeout", BUFFER, ADDRESS, BYTE, INT);
+        netAdvance = new NativeFunction("aviary_net_node_advance", BUFFER, ADDRESS);
+        netCommitted = new NativeFunction("aviary_net_node_committed", INT, ADDRESS);
+        netHeight = new NativeFunction("aviary_net_node_height", LONG, ADDRESS);
+        netPeerBanned = new NativeFunction("aviary_net_node_peer_banned", INT, ADDRESS, INT);
+        netReplayLog = new NativeFunction("aviary_net_node_replay_log", BUFFER, ADDRESS);
+        netTip = new NativeFunction("aviary_net_node_tip", BUFFER, ADDRESS);
+        netStateRoot = new NativeFunction("aviary_net_node_state_root", BUFFER, ADDRESS);
+        netBalance = new NativeFunction("aviary_net_node_balance", LONG, ADDRESS, ADDRESS);
+        netProve = new NativeFunction("aviary_net_node_prove_account", BUFFER, ADDRESS, ADDRESS);
+        netRecordH = new NativeFunction("aviary_net_node_record", BUFFER, ADDRESS, ADDRESS);
+        netRecordNonceH = new NativeFunction("aviary_net_node_record_nonce", LONG, ADDRESS, ADDRESS);
+        netProveRecordH = new NativeFunction("aviary_net_node_prove_record", BUFFER, ADDRESS, ADDRESS);
+        netFree = new NativeFunction("aviary_net_node_free", VOID, ADDRESS);
+        netDrainEvents = new NativeFunction("aviary_net_node_drain_events", BUFFER, ADDRESS);
+        netSetEventHook = new NativeFunction("aviary_net_node_set_event_hook", VOID, ADDRESS, ADDRESS, ADDRESS);
+        netMetrics = new NativeFunction("aviary_net_node_metrics", BUFFER, ADDRESS);
+        secIdentity = new NativeFunction("aviary_secure_identity_generate", BUFFER);
+        secInitiate = new NativeFunction("aviary_secure_initiate", ADDRESS, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        secAccept = new NativeFunction("aviary_secure_accept", ADDRESS, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        secHandshake = new NativeFunction("aviary_secure_handshake_message", BUFFER, ADDRESS);
+        secComplete = new NativeFunction("aviary_secure_complete", INT, ADDRESS, ADDRESS, LONG);
+        secOpen = new NativeFunction("aviary_secure_open", INT, ADDRESS);
+        secPeer = new NativeFunction("aviary_secure_peer_identity", BUFFER, ADDRESS);
+        secEncrypt = new NativeFunction("aviary_secure_encrypt", BUFFER, ADDRESS, ADDRESS, LONG);
+        secDecrypt = new NativeFunction("aviary_secure_decrypt", BUFFER, ADDRESS, ADDRESS, LONG);
+        secFree = new NativeFunction("aviary_secure_free", VOID, ADDRESS);
+        hashH = new NativeFunction("aviary_hash", BUFFER, ADDRESS, LONG);
+        encodedHeaderHashH = new NativeFunction("aviary_encoded_header_hash", BUFFER, ADDRESS, LONG);
+        registrarEncode = new NativeFunction("aviary_registrar_encode", BUFFER, BYTE, ADDRESS, LONG);
+        dynPolicyEncode = new NativeFunction("aviary_dynamic_subchain_policy_encode", BUFFER, BYTE, INT, SHORT, SHORT, SHORT, BYTE, ADDRESS, LONG, ADDRESS, LONG);
+        opRegisterH = new NativeFunction("aviary_subchain_op_register", BUFFER, INT, LONG, ADDRESS, LONG);
+        opCloseH = new NativeFunction("aviary_subchain_op_close", BUFFER, INT, LONG, LONG, LONG, ADDRESS);
+        opSetRegistrarsH = new NativeFunction("aviary_subchain_op_set_registrars", BUFFER, INT, LONG, BYTE, ADDRESS, LONG);
+        opDigestH = new NativeFunction("aviary_subchain_op_digest", BUFFER, ADDRESS, LONG, LONG, ADDRESS);
+        opSignH = new NativeFunction("aviary_subchain_op_sign", BUFFER, ADDRESS, LONG, LONG, ADDRESS, SHORT, BYTE, ADDRESS, LONG);
+        opAddApprovalH = new NativeFunction("aviary_subchain_op_add_approval", BUFFER, ADDRESS, LONG, SHORT, ADDRESS, LONG);
+        chainProposeSubchain = new NativeFunction("aviary_chain_propose_subchain", BUFFER, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        chainRegistryCounts = new NativeFunction("aviary_chain_registry_counts", INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+        chainChildRecord = new NativeFunction("aviary_chain_child_record", BUFFER, ADDRESS, LONG);
+        chainChildProof = new NativeFunction("aviary_chain_child_proof", BUFFER, ADDRESS, LONG);
+        childProofVerify = new NativeFunction("aviary_child_proof_verify", BUFFER, ADDRESS, ADDRESS, LONG);
+        chainPendingAnchor = new NativeFunction("aviary_chain_pending_anchor", BUFFER, ADDRESS, ADDRESS, SHORT);
+        chainSubchainHopV2 = new NativeFunction("aviary_chain_subchain_hop_v2", BUFFER, ADDRESS, LONG);
+        subchainProofV2Encode = new NativeFunction("aviary_subchain_proof_v2_encode", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        subchainProofV2Verify = new NativeFunction("aviary_subchain_proof_v2_verify", INT, ADDRESS, ADDRESS, LONG);
+        chainTipH = new NativeFunction("aviary_chain_tip", BUFFER, ADDRESS);
+        chainSnapshotH = new NativeFunction("aviary_chain_snapshot", BUFFER, ADDRESS);
+        chainRestoreH = new NativeFunction("aviary_chain_restore", ADDRESS, ADDRESS, LONG, INT, ADDRESS, LONG, ADDRESS, LONG, ADDRESS, LONG);
+        chainSnapshotErrorH = new NativeFunction("aviary_chain_snapshot_error", BUFFER, ADDRESS, LONG, ADDRESS, LONG);
+        chainArchiveEnable = new NativeFunction("aviary_chain_archive_enable", INT, ADDRESS);
+        chainArchiveRange = new NativeFunction("aviary_chain_archive_range", INT, ADDRESS, ADDRESS, ADDRESS);
+        chainArchivedBlock = new NativeFunction("aviary_chain_archived_block", BUFFER, ADDRESS, LONG);
+        chainArchivedCert = new NativeFunction("aviary_chain_archived_certificate", BUFFER, ADDRESS, LONG);
+        chainArchivePrune = new NativeFunction("aviary_chain_archive_prune", LONG, ADDRESS, LONG);
+        treeSnapshot = new NativeFunction("aviary_chain_tree_snapshot", BUFFER, ADDRESS);
+        treeRestore = new NativeFunction("aviary_chain_tree_restore", ADDRESS, ADDRESS, LONG, ADDRESS, LONG);
         try { if ((int) init.invoke() != 0) throw new IllegalStateException("init failed"); }
         catch (Throwable t) { throw failure(t); }
     }
 
     public record Account(byte[] secret, byte[] publicKey, byte[] address) {}
 
-    public String version()        { return cstr(invokePtr(version)); }
-    public String cryptoBackend()  { return cstr(invokePtr(backend)); }
+    public String version()        { return text(version); }
+    public String cryptoBackend()  { return text(backend); }
 
     public String ethAddress(byte[] secret32) { return new String(call1(ethAddr, secret32), StandardCharsets.UTF_8); }
     public String btcAddress(byte[] secret32) { return new String(call1(btcAddr, secret32), StandardCharsets.UTF_8); }
@@ -422,18 +414,17 @@ public final class Aviary implements AutoCloseable {
 
     /** A two-round signing ceremony over a fixed message + roster. */
     public final class Ceremony implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
+        private final NativeHandle h;
         Ceremony(byte[] groupPK, byte[] message, byte[][] commitments) {
             int total = 0; for (byte[] c : commitments) total += c.length;
             byte[] roster = new byte[total]; int o = 0;
             for (byte[] c : commitments) { System.arraycopy(c, 0, roster, o, c.length); o += c.length; }
-            MemorySegment raw;
+            long raw;
             try {
-                raw = (MemorySegment) thCerNew.invoke(groupPK, message, (long) message.length, roster, (long) roster.length);
+                raw = (long) thCerNew.invoke(groupPK, message, (long) message.length, roster, (long) roster.length);
             } catch (Throwable e) { throw failure(e); }
-            if (raw.address() == 0) throw new IllegalStateException("threshold ceremony creation failed");
-            owner = new NativeHandle(raw, thCerFree); h = owner.pointer();
+            if (raw == 0) throw new IllegalStateException("threshold ceremony creation failed");
+            h = new NativeHandle(raw, thCerFree);
         }
         /** Round 2 for a card using its round-1 nonces: a 32-byte share. */
         public byte[] sign(byte[] card, byte[] nonces) {
@@ -454,7 +445,7 @@ public final class Aviary implements AutoCloseable {
             try { return (byte[]) thAgg.invoke(h, idSeg, flat, (long) ids.length); }
             catch (Throwable e) { throw failure(e); }
         }
-        @Override public void close() { owner.close(); }
+        @Override public void close() { h.close(); }
     }
     public Ceremony newCeremony(byte[] groupPK, byte[] message, byte[][] commitments) {
         return new Ceremony(groupPK, message, commitments);
@@ -498,12 +489,11 @@ public final class Aviary implements AutoCloseable {
 
     /** An encrypted mempool: submissions stay sealed to the proposer until reveal. */
     public final class SealedMempool implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
+        private final NativeHandle h;
         SealedMempool(long capacity) {
-            MemorySegment raw;
-            try { raw = (MemorySegment) smNew.invoke(capacity); } catch (Throwable e) { throw failure(e); }
-            owner = new NativeHandle(raw, smFree); h = owner.pointer();
+            long raw;
+            try { raw = (long) smNew.invoke(capacity); } catch (Throwable e) { throw failure(e); }
+            h = new NativeHandle(raw, smFree);
         }
         public boolean add(byte[] sealedTx) {
             try { return (int) smAdd.invoke(h, sealedTx, (long) sealedTx.length) == 1; }
@@ -522,7 +512,7 @@ public final class Aviary implements AutoCloseable {
             }
             return txs;
         }
-        @Override public void close() { owner.close(); }
+        @Override public void close() { h.close(); }
     }
     public SealedMempool newSealedMempool(long capacity) { return new SealedMempool(capacity); }
 
@@ -552,11 +542,11 @@ public final class Aviary implements AutoCloseable {
             } catch (Throwable e) { throw failure(e); }
         }
         public byte[] encoded() { return encoded; }
-        /** The 32-byte commitment to commit into genesis. */
         /** The answer to an admission challenge wire from a peer holding credential under this policy. */
         public byte[] admissionAnswer(byte[] credential, byte[] wire) {
             return call(admAnswer, encoded, (long) encoded.length, credential, (long) credential.length, wire, (long) wire.length);
         }
+        /** The 32-byte commitment to commit into genesis. */
         public byte[] hash() {
             try { return (byte[]) credPolicyHash.invoke(encoded, (long) encoded.length); }
             catch (Throwable e) { throw failure(e); }
@@ -610,13 +600,12 @@ public final class Aviary implements AutoCloseable {
 
     /** A verifier's admission gate (holds the issuer-epoch deny-list). */
     public final class CredentialGate implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
+        private final NativeHandle h;
         CredentialGate(CredentialPolicy policy) {
-            MemorySegment raw;
-            try { raw = (MemorySegment) credGateNew.invoke(policy.encoded, (long) policy.encoded.length); }
+            long raw;
+            try { raw = (long) credGateNew.invoke(policy.encoded, (long) policy.encoded.length); }
             catch (Throwable e) { throw failure(e); }
-            owner = new NativeHandle(raw, credGateFree); h = owner.pointer();
+            h = new NativeHandle(raw, credGateFree);
         }
         /** A fresh admission challenge for epoch: keep the nonce, send the wire message. */
         public AdmissionChallenge admissionChallenge(int epoch) {
@@ -657,7 +646,7 @@ public final class Aviary implements AutoCloseable {
             try { return (int) credGateNoteAdmission.invoke(h, epoch, scope, nym, (long) nym.length) == 1; }
             catch (Throwable e) { throw failure(e); }
         }
-        @Override public void close() { owner.close(); }
+        @Override public void close() { h.close(); }
     }
     public CredentialGate newCredentialGate(CredentialPolicy policy) { return new CredentialGate(policy); }
 
@@ -723,9 +712,8 @@ public final class Aviary implements AutoCloseable {
 
     /** An assembled node behind the uniform propose -> (seal | mine) -> submit flow. */
     public final class Chain implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
-        Chain(MemorySegment raw) { owner = new NativeHandle(raw, chainFree); h = owner.pointer(); }
+        private final NativeHandle h;
+        Chain(long raw) { h = new NativeHandle(raw, chainFree); }
         public long height() { try { return (long) chainHeight.invoke(h); } catch (Throwable e) { throw failure(e); } }
         public byte[] blueprint() { try { return (byte[]) chainBlueprint.invoke(h); } catch (Throwable e) { throw failure(e); } }
         public byte[] propose(long timestamp) { try { return (byte[]) chainPropose.invoke(h, timestamp); } catch (Throwable e) { throw failure(e); } }
@@ -746,9 +734,9 @@ public final class Aviary implements AutoCloseable {
         /** Prometheus text: chain height, blocks finalized and rejected, transactions applied. */
         public String metrics() { return new String(invokeRes(chainMetrics, h), StandardCharsets.UTF_8); }
         @Override public void close() {
-            if (!owner.isOpen()) return;
+            if (!h.isOpen()) return;
             eventHandle = hookEvents(chainSetEventHook, h, eventHandle, null);
-            owner.close();
+            h.close();
         }
 
         // -- Subchains --
@@ -810,10 +798,10 @@ public final class Aviary implements AutoCloseable {
         }
         /** The dynamic registry's record count, open count and authority epoch, or null when this chain has no dynamic policy. */
         public RegistryCounts registryCounts() {
-            try (Arena call = Arena.ofConfined()) {
-                MemorySegment c = call.allocate(JAVA_INT, 3);
-                if ((int) chainRegistryCounts.invoke(h, c, c.asSlice(4), c.asSlice(8)) != 1) return null;
-                return new RegistryCounts(Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 0)), Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 1)), Integer.toUnsignedLong(c.getAtIndex(JAVA_INT, 2)));
+            try {
+                int[] records = new int[1], open = new int[1], epoch = new int[1];
+                if ((int) chainRegistryCounts.invoke(h, new NativeOut(records), new NativeOut(open), new NativeOut(epoch)) != 1) return null;
+                return new RegistryCounts(Integer.toUnsignedLong(records[0]), Integer.toUnsignedLong(open[0]), Integer.toUnsignedLong(epoch[0]));
             } catch (Throwable e) { throw failure(e); }
         }
         /** The current record of a child; throws when this chain has no dynamic policy or the child was never registered. */
@@ -831,10 +819,10 @@ public final class Aviary implements AutoCloseable {
         public boolean enableArchive() { try { return (int) chainArchiveEnable.invoke(h) == 1; } catch (Throwable e) { throw failure(e); } }
         /** The archived height range, or null when the archive holds no block. */
         public ArchiveRange archiveRange() {
-            try (Arena call = Arena.ofConfined()) {
-                MemorySegment r = call.allocate(JAVA_LONG, 2);
-                if ((int) chainArchiveRange.invoke(h, r, r.asSlice(8)) != 1) return null;
-                return new ArchiveRange(r.getAtIndex(JAVA_LONG, 0), r.getAtIndex(JAVA_LONG, 1));
+            try {
+                long[] first = new long[1], last = new long[1];
+                if ((int) chainArchiveRange.invoke(h, new NativeOut(first), new NativeOut(last)) != 1) return null;
+                return new ArchiveRange(first[0], last[0]);
             } catch (Throwable e) { throw failure(e); }
         }
         /** The archived encoded block at a height; throws when absent. */
@@ -867,14 +855,13 @@ public final class Aviary implements AutoCloseable {
      *  and the signers hold more than the trust level (default 1/3) of the set the client already
      *  trusts; syncTo bisects when the overlap is too thin. */
     public final class LightClient implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
+        private final NativeHandle h;
         LightClient(long chainId, java.util.List<ValidatorEntry> validators, byte[] trustedHeader) {
             byte[] vs = encodeValidatorSet(validators);
-            MemorySegment raw;
-            try { raw = (MemorySegment) lcNew.invoke(chainId, vs, (long) vs.length, trustedHeader, (long) trustedHeader.length); } catch (Throwable e) { throw failure(e); }
-            if (raw.address() == 0) throw new IllegalArgumentException("light client: malformed validator set or header");
-            owner = new NativeHandle(raw, lcFree); h = owner.pointer();
+            long raw;
+            try { raw = (long) lcNew.invoke(chainId, vs, (long) vs.length, trustedHeader, (long) trustedHeader.length); } catch (Throwable e) { throw failure(e); }
+            if (raw == 0) throw new IllegalArgumentException("light client: malformed validator set or header");
+            h = new NativeHandle(raw, lcFree);
         }
         public long height() { try { return (long) lcHeight.invoke(h); } catch (Throwable e) { throw failure(e); } }
         public byte[] tip() { try { return (byte[]) lcTip.invoke(h); } catch (Throwable e) { throw failure(e); } }
@@ -905,7 +892,7 @@ public final class Aviary implements AutoCloseable {
                 stack.push(new Object[]{m, mid});
             }
         }
-        @Override public void close() { owner.close(); }
+        @Override public void close() { h.close(); }
     }
     public LightClient newLightClient(long chainId, java.util.List<ValidatorEntry> validators, byte[] trustedHeader) { return new LightClient(chainId, validators, trustedHeader); }
 
@@ -936,54 +923,45 @@ public final class Aviary implements AutoCloseable {
     /** Why a spec is structurally invalid ("" = valid). */
     public String chainTreeSpecError(byte[] spec) { return new String(call(treeSpecError, spec, (long) spec.length)); }
 
-    private static final java.util.Map<Long, ChainTree> TREES = new java.util.concurrent.ConcurrentHashMap<>();
-    @SuppressWarnings("unused")
-    private static void treeFinalizedUpcall(MemorySegment ctx, long chainId, MemorySegment block, long len) {
-        ChainTree t = TREES.get(ctx.address());
-        if (t == null || t.onFinalized == null) return;
-        try { t.onFinalized.accept(chainId, block.reinterpret(len).toArray(JAVA_BYTE)); } catch (Throwable e) { callbackFailed(e); }
-    }
-    @SuppressWarnings("unused")
-    private static int treeTxSourceUpcall(MemorySegment ctx, long chainId, long ts, MemorySegment out, long cap, MemorySegment outLen) {
-        ChainTree t = TREES.get(ctx.address()); if (t == null || t.txSource == null) return 0;
-        byte[] blob;
-        try { byte[][] txs = t.txSource.apply(chainId, ts); blob = blobList(txs == null ? new byte[0][] : txs); }
-        catch (Throwable e) { callbackFailed(e); return 0; }
-        if (blob.length > cap) return 0;
-        MemorySegment.copy(blob, 0, out.reinterpret(cap), JAVA_BYTE, 0, blob.length); outLen.reinterpret(8).set(JAVA_LONG, 0, (long) blob.length); return 1;
-    }
     /** A built family driven in-process: produce() anchors children upward; proveAccount() proves any descendant from the root. */
-    public final class ChainTree implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h; private final long handle;
+    public final class ChainTree implements AutoCloseable, Callbacks.Family {
+        private final NativeHandle h;
+        private final long hooks;
         public java.util.function.BiConsumer<Long, byte[]> onFinalized;
         public java.util.function.BiFunction<Long, Long, byte[][]> txSource;
         ChainTree(TreeNode root) {
             byte[] spec = encodeTreeNode(root);
             String err = chainTreeSpecError(spec);
             if (!err.isEmpty()) throw new IllegalArgumentException("chain tree: " + err);
-            MemorySegment raw;
-            try { raw = (MemorySegment) treeBuild.invoke(spec, (long) spec.length); } catch (Throwable e) { throw failure(e); }
-            if (raw.address() == 0) throw new IllegalArgumentException("chain tree: build rejected (unknown mixture or posture-forbidden engine)");
-            owner = new NativeHandle(raw, treeFree); h = owner.pointer();
-            handle = attachHooks();
+            long raw;
+            try { raw = (long) treeBuild.invoke(spec, (long) spec.length); } catch (Throwable e) { throw failure(e); }
+            if (raw == 0) throw new IllegalArgumentException("chain tree: build rejected (unknown mixture or posture-forbidden engine)");
+            h = new NativeHandle(raw, treeFree);
+            hooks = attachHooks();
         }
         ChainTree(TreeNode root, byte[] snapshot) {
             byte[] spec = encodeTreeNode(root);
-            MemorySegment raw;
-            try { raw = (MemorySegment) treeRestore.invoke(spec, (long) spec.length, snapshot, (long) snapshot.length); } catch (Throwable e) { throw failure(e); }
-            if (raw.address() == 0) throw new IllegalArgumentException("chain tree: restore refused (another family, or a malformed snapshot)");
-            owner = new NativeHandle(raw, treeFree); h = owner.pointer();
-            handle = attachHooks();
+            long raw;
+            try { raw = (long) treeRestore.invoke(spec, (long) spec.length, snapshot, (long) snapshot.length); } catch (Throwable e) { throw failure(e); }
+            if (raw == 0) throw new IllegalArgumentException("chain tree: restore refused (another family, or a malformed snapshot)");
+            h = new NativeHandle(raw, treeFree);
+            hooks = attachHooks();
         }
         private long attachHooks() {
-            long handle = NEXT_HANDLE.getAndIncrement(); TREES.put(handle, this);
-            MemorySegment fin = upcall("treeFinalizedUpcall", java.lang.invoke.MethodType.methodType(void.class, MemorySegment.class, long.class, MemorySegment.class, long.class),
-                    FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-            MemorySegment tx = upcall("treeTxSourceUpcall", java.lang.invoke.MethodType.methodType(int.class, MemorySegment.class, long.class, long.class, MemorySegment.class, long.class, MemorySegment.class),
-                    FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS));
-            try { treeSetFinalized.invoke(h, fin, MemorySegment.ofAddress(handle)); treeSetTxSource.invoke(h, tx, MemorySegment.ofAddress(handle)); } catch (Throwable e) { throw failure(e); }
-            return handle;
+            long context = Callbacks.register(this);
+            try {
+                treeSetFinalized.invoke(h, Callback.FINALIZED, context);
+                treeSetTxSource.invoke(h, Callback.TRANSACTIONS, context);
+            } catch (Throwable e) { throw failure(e); }
+            return context;
+        }
+        @Override public void finalized(long chainId, byte[] block) {
+            if (onFinalized != null) onFinalized.accept(chainId, block);
+        }
+        @Override public byte[] transactions(long chainId, long timestamp) {
+            if (txSource == null) return null;
+            byte[][] encoded = txSource.apply(chainId, timestamp);
+            return blobList(encoded == null ? new byte[0][] : encoded);
         }
         public long[] chainIds() { byte[] b = call(treeChainIds, h); java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(b); int n = bb.getInt(); long[] out = new long[n]; for (int i = 0; i < n; i++) out[i] = bb.getLong(); return out; }
         public long height(long chainId) { try { return (long) treeHeight.invoke(h, chainId); } catch (Throwable e) { throw failure(e); } }
@@ -995,7 +973,7 @@ public final class Aviary implements AutoCloseable {
         public boolean verify(byte[] proof) { try { return (int) treeVerify.invoke(h, proof, (long) proof.length) == 1; } catch (Throwable e) { throw failure(e); } }
         /** The whole family as one blob: every node's chain snapshot. Holds no secret key. */
         public byte[] snapshot() { return call(treeSnapshot, h); }
-        @Override public void close() { owner.close(); TREES.remove(handle); }
+        @Override public void close() { h.close(); Callbacks.remove(hooks); }
     }
     public ChainTree buildChainTree(TreeNode root) { return new ChainTree(root); }
     /** Rebuild a family from the SAME root node it was built from and a ChainTree snapshot. Hooks are not restored; set them again. */
@@ -1151,10 +1129,10 @@ public final class Aviary implements AutoCloseable {
 
     /** Rebuild a chain from the genesis it was assembled from and a Chain snapshot, as validator me. Throws IllegalArgumentException with the reason on a refused snapshot. */
     public Chain restoreChain(byte[] genesis, int me, byte[] blsPub, byte[] blsSec, byte[] snapshot) {
-        MemorySegment h;
-        try { h = (MemorySegment) chainRestoreH.invoke(genesis, (long) genesis.length, me, blsPub, (long) blsPub.length, blsSec, (long) blsSec.length, snapshot, (long) snapshot.length); }
+        long h;
+        try { h = (long) chainRestoreH.invoke(genesis, (long) genesis.length, me, blsPub, (long) blsPub.length, blsSec, (long) blsSec.length, snapshot, (long) snapshot.length); }
         catch (Throwable e) { throw failure(e); }
-        if (h.address() != 0) return new Chain(h);
+        if (h != 0) return new Chain(h);
         String reason = chainSnapshotError(genesis, snapshot);
         throw new IllegalArgumentException(reason.isEmpty() ? "chain restore refused" : "chain restore refused: " + reason);
     }
@@ -1176,78 +1154,22 @@ public final class Aviary implements AutoCloseable {
     }
     public interface ForeignProposer { int propose(long height, int validators); }
 
-    private static final java.util.Map<Long, Object> FOREIGN = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.concurrent.atomic.AtomicLong NEXT_HANDLE = new java.util.concurrent.atomic.AtomicLong(1);
-
-    @SuppressWarnings("unused")
-    private static int justifyUpcall(MemorySegment ctx, MemorySegment block, long len, MemorySegment out, long cap, MemorySegment outLen) {
-        Object o = FOREIGN.get(ctx.address());
-        if (!(o instanceof ForeignEngine e)) return 0;
-        byte[] j;
-        try { j = e.justify(block.reinterpret(len).toArray(JAVA_BYTE)); } catch (Throwable t) { callbackFailed(t); return 0; }
-        if (j == null || j.length > cap) return 0;
-        MemorySegment.copy(j, 0, out.reinterpret(cap), JAVA_BYTE, 0, j.length);
-        outLen.reinterpret(8).set(JAVA_LONG, 0, (long) j.length);
-        return 1;
-    }
-    @SuppressWarnings("unused")
-    private static int verifyUpcall(MemorySegment ctx, MemorySegment block, long len, MemorySegment just, long jlen) {
-        Object o = FOREIGN.get(ctx.address());
-        if (!(o instanceof ForeignEngine e)) return 0;
-        try { return e.verify(block.reinterpret(len).toArray(JAVA_BYTE), just.reinterpret(jlen).toArray(JAVA_BYTE)) ? 1 : 0; }
-        catch (Throwable t) { callbackFailed(t); return 0; }
-    }
-    @SuppressWarnings("unused")
-    private static int proposerUpcall(MemorySegment ctx, long height, int validators) {
-        Object o = FOREIGN.get(ctx.address());
-        if (!(o instanceof ForeignProposer p)) return 0;
-        try { return p.propose(height, validators); } catch (Throwable t) { callbackFailed(t); return 0; }
-    }
-    private static final java.util.Map<String, MemorySegment> STUBS = new java.util.concurrent.ConcurrentHashMap<>();
-    /** The function pointer of a static callback, made once per process: the context argument tells instances apart. */
-    private static MemorySegment upcall(String name, java.lang.invoke.MethodType type, FunctionDescriptor fd) {
-        return STUBS.computeIfAbsent(name, key -> {
-            try {
-                var mh = java.lang.invoke.MethodHandles.lookup().findStatic(Aviary.class, key, type);
-                return Linker.nativeLinker().upcallStub(mh, fd, Arena.global());
-            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
-        });
-    }
-    /** An exception that left a callback would end the process, so it goes to the thread's handler and the engine sees a refusal. */
-    private static void callbackFailed(Throwable t) {
-        Thread thread = Thread.currentThread();
-        try { thread.getUncaughtExceptionHandler().uncaughtException(thread, t); } catch (Throwable ignored) {}
-    }
-
     /** Register a Java {@link ForeignEngine} under id (chain identity - never rename). */
     public boolean registerEngine(String id, ForeignEngine engine, boolean grindProof) {
-        long h = NEXT_HANDLE.getAndIncrement();
-        FOREIGN.put(h, engine);
-        MemorySegment j = upcall("justifyUpcall",
-                java.lang.invoke.MethodType.methodType(int.class, MemorySegment.class, MemorySegment.class, long.class, MemorySegment.class, long.class, MemorySegment.class),
-                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS));
-        MemorySegment v = upcall("verifyUpcall",
-                java.lang.invoke.MethodType.methodType(int.class, MemorySegment.class, MemorySegment.class, long.class, MemorySegment.class, long.class),
-                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG));
-        try { return (int) regAddEngine.invoke(id, j, v, MemorySegment.ofAddress(h), grindProof ? 1 : 0) == 1; }
+        try { return (int) regAddEngine.invoke(id, Callback.JUSTIFY, Callback.VERIFY, Callbacks.register(engine), grindProof ? 1 : 0) == 1; }
         catch (Throwable e) { throw failure(e); }
     }
     /** Register a Java proposer policy under id. Must be deterministic. */
     public boolean registerProposer(String id, ForeignProposer policy) {
-        long h = NEXT_HANDLE.getAndIncrement();
-        FOREIGN.put(h, policy);
-        MemorySegment p = upcall("proposerUpcall",
-                java.lang.invoke.MethodType.methodType(int.class, MemorySegment.class, long.class, int.class),
-                FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, JAVA_INT));
-        try { return (int) regAddProposer.invoke(id, p, MemorySegment.ofAddress(h)) == 1; }
+        try { return (int) regAddProposer.invoke(id, Callback.PROPOSER, Callbacks.register(policy)) == 1; }
         catch (Throwable e) { throw failure(e); }
     }
 
     /** Assemble for validator me. Returns null on any fail-closed reject (unknown id, state mismatch, posture-forbidden engine). */
     public Chain assembleChain(byte[] genesis, int me, byte[] blsPub, byte[] blsSec) {
         try {
-            MemorySegment h = (MemorySegment) chainAssemble.invoke(genesis, (long) genesis.length, me, blsPub, (long) blsPub.length, blsSec, (long) blsSec.length);
-            return h.address() == 0 ? null : new Chain(h);
+            long h = (long) chainAssemble.invoke(genesis, (long) genesis.length, me, blsPub, (long) blsPub.length, blsSec, (long) blsSec.length);
+            return h == 0 ? null : new Chain(h);
         } catch (Throwable e) { throw failure(e); }
     }
 
@@ -1283,8 +1205,8 @@ public final class Aviary implements AutoCloseable {
 
     public Node createNode(long chainId) {
         try {
-            MemorySegment h = (MemorySegment) nodeNew.invoke(chainId);
-            if (h.address() == 0) throw new IllegalStateException("node create failed");
+            long h = (long) nodeNew.invoke(chainId);
+            if (h == 0) throw new IllegalStateException("node create failed");
             return new Node(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1292,8 +1214,8 @@ public final class Aviary implements AutoCloseable {
     /** Create a custodial key store protected by {@code passphrase} (unlocked). */
     public KeyStore createKeyStore(String passphrase) {
         try {
-            MemorySegment h = (MemorySegment) ksNew.invoke(passphrase);
-            if (h.address() == 0) throw new IllegalStateException("keystore create failed");
+            long h = (long) ksNew.invoke(passphrase);
+            if (h == 0) throw new IllegalStateException("keystore create failed");
             return new KeyStore(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1301,26 +1223,24 @@ public final class Aviary implements AutoCloseable {
     /** Load a serialised key store. It comes back LOCKED - call unlock(). */
     public KeyStore loadKeyStore(byte[] blob) {
         try {
-            MemorySegment h = (MemorySegment) ksLoad.invoke(blob, (long) blob.length);
-            if (h.address() == 0) throw new IllegalStateException("keystore load failed");
+            long h = (long) ksLoad.invoke(blob, (long) blob.length);
+            if (h == 0) throw new IllegalStateException("keystore load failed");
             return new KeyStore(h);
         } catch (Throwable t) { throw failure(t); }
     }
 
     /** A custodial store that seals account signing secrets at rest. */
     public final class KeyStore implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment ks;
-        private KeyStore(MemorySegment raw) { owner = new NativeHandle(raw, ksFree); ks = owner.pointer(); }
+        private final NativeHandle ks;
+        private KeyStore(long raw) { ks = new NativeHandle(raw, ksFree); }
 
         /** Seal an account's secret; returns its 32-byte address. Requires unlocked. */
         public byte[] addAccount(byte[] pub, byte[] secret) {
-            try (Arena call = Arena.ofConfined()) {
-                MemorySegment out = call.allocate(32);
-                int rc = (int) ksAdd.invoke(ks, pub, (long) pub.length, secret,
-                                            (long) secret.length, out);
+            try {
+                byte[] address = new byte[32];
+                int rc = (int) ksAdd.invoke(ks, pub, (long) pub.length, secret, (long) secret.length, new NativeOut(address));
                 if (rc != 0) throw new IllegalStateException("keystore add account failed (locked?)");
-                return out.toArray(JAVA_BYTE);
+                return address;
             } catch (Throwable t) { throw failure(t); }
         }
 
@@ -1366,15 +1286,14 @@ public final class Aviary implements AutoCloseable {
             try { return (int) ksUnlocked.invoke(ks) == 1; } catch (Throwable t) { throw failure(t); }
         }
 
-        @Override public void close() { owner.close(); }
+        @Override public void close() { ks.close(); }
     }
 
     /** A running chain node. */
     public final class Node implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment node;
+        private final NativeHandle node;
         private long eventHandle;
-        private Node(MemorySegment raw) { owner = new NativeHandle(raw, nodeFree); node = owner.pointer(); }
+        private Node(long raw) { node = new NativeHandle(raw, nodeFree); }
 
         public Account newAccount() {
             byte[] secret = invokeRes(newAccount, node);
@@ -1421,10 +1340,10 @@ public final class Aviary implements AutoCloseable {
             catch (Throwable t) { throw failure(t); }
         }
         public long produceBlock(long ts) {
-            try (Arena call = Arena.ofConfined()) {
-                MemorySegment out = call.allocate(JAVA_LONG);
-                if ((int) produce.invoke(node, ts, out) != 0) throw new IllegalStateException("produce failed");
-                return out.get(JAVA_LONG, 0);
+            try {
+                long[] height = new long[1];
+                if ((int) produce.invoke(node, ts, new NativeOut(height)) != 0) throw new IllegalStateException("produce failed");
+                return height[0];
             } catch (Throwable t) { throw failure(t); }
         }
         public long height()      { return u64(height); }
@@ -1452,20 +1371,14 @@ public final class Aviary implements AutoCloseable {
         }
         /** Receives every chain event as one JSON object, synchronously from the node call that caused it; null removes the hook. While set, drainEvents is empty. */
         public void setEventHook(java.util.function.Consumer<String> hook) {
-            try {
-                if (eventHandle != 0) { NODE_EVENTS.remove(eventHandle); eventHandle = 0; }
-                if (hook == null) { nodeSetEventHook.invoke(node, MemorySegment.NULL, MemorySegment.NULL); return; }
-                eventHandle = NEXT_HANDLE.getAndIncrement();
-                NODE_EVENTS.put(eventHandle, hook);
-                nodeSetEventHook.invoke(node, nodeEventStub, MemorySegment.ofAddress(eventHandle));
-            } catch (Throwable t) { throw failure(t); }
+            eventHandle = hookEvents(nodeSetEventHook, node, eventHandle, hook);
         }
         private long u64(NativeFunction mh) { try { return (long) mh.invoke(node); } catch (Throwable t) { throw failure(t); } }
         private long u64a(NativeFunction mh, byte[] a) { try { return (long) mh.invoke(node, a); } catch (Throwable t) { throw failure(t); } }
         @Override public void close() {
-            if (!owner.isOpen()) return;
+            if (!node.isOpen()) return;
             if (eventHandle != 0) setEventHook(null);
-            owner.close();
+            node.close();
         }
     }
 
@@ -1475,32 +1388,23 @@ public final class Aviary implements AutoCloseable {
     /** Like restoreNode; with replay every archived block goes through consensus again (slow; audits the archive). */
     public Node restoreNode(byte[] snapshot, boolean replay) {
         try {
-            MemorySegment h = (MemorySegment) (replay ? nodeRestoreReplay : nodeRestore).invoke(snapshot, (long) snapshot.length);
-            if (h.address() == 0) throw new IllegalArgumentException("node restore refused (malformed snapshot)");
+            long h = (long) (replay ? nodeRestoreReplay : nodeRestore).invoke(snapshot, (long) snapshot.length);
+            if (h == 0) throw new IllegalArgumentException("node restore refused (malformed snapshot)");
             return new Node(h);
         } catch (Throwable t) { throw failure(t); }
     }
-    private static final java.util.Map<Long, java.util.function.Consumer<String>> NODE_EVENTS = new java.util.concurrent.ConcurrentHashMap<>();
-    /** Points the native hook of handle h at hook (or clears it when null) and returns the new registry key, 0 when cleared. */
-    private long hookEvents(NativeFunction setter, MemorySegment h, long previous, java.util.function.Consumer<String> hook) {
+    /** Points the hook of an object at hook, or clears it when null, and returns the new context, 0 when cleared. */
+    private long hookEvents(NativeFunction setter, NativeHandle object, long previous, java.util.function.Consumer<String> hook) {
+        long context = hook == null ? 0 : Callbacks.register(hook);
         try {
-            if (previous != 0) NODE_EVENTS.remove(previous);
-            if (hook == null) { if (previous != 0) setter.invoke(h, MemorySegment.NULL, MemorySegment.NULL); return 0; }
-            long key = NEXT_HANDLE.getAndIncrement();
-            NODE_EVENTS.put(key, hook);
-            setter.invoke(h, nodeEventStub, MemorySegment.ofAddress(key));
-            return key;
-        } catch (Throwable t) { throw failure(t); }
+            if (previous != 0 || context != 0) setter.invoke(object, hook == null ? null : Callback.EVENT, context);
+        } catch (Throwable t) {
+            Callbacks.remove(context);
+            throw failure(t);
+        }
+        Callbacks.remove(previous);
+        return context;
     }
-    @SuppressWarnings("unused")
-    private static void nodeEventUpcall(MemorySegment ctx, MemorySegment json, long len) {
-        var c = NODE_EVENTS.get(ctx.address());
-        if (c == null) return;
-        try { c.accept(new String(json.reinterpret(len).toArray(JAVA_BYTE), StandardCharsets.UTF_8)); } catch (Throwable e) { callbackFailed(e); }
-    }
-    private final MemorySegment nodeEventStub = upcall("nodeEventUpcall",
-            java.lang.invoke.MethodType.methodType(void.class, MemorySegment.class, MemorySegment.class, long.class),
-            FunctionDescriptor.ofVoid(ADDRESS, ADDRESS, JAVA_LONG));
     static byte[][] splitBlobList(byte[] b) {
         java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(b);
         int n = bb.getInt(); byte[][] out = new byte[n][];
@@ -1532,9 +1436,8 @@ public final class Aviary implements AutoCloseable {
 
     /** A validator or observer running BFT consensus over a gossip mesh with no socket and no clock of its own: every input returns an Outbound the application acts on. */
     public final class NetNode implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
-        private NetNode(MemorySegment raw) { owner = new NativeHandle(raw, netFree); h = owner.pointer(); }
+        private final NativeHandle h;
+        private NetNode(long raw) { h = new NativeHandle(raw, netFree); }
         public void addPeer(int peer) { try { netAddPeer.invoke(h, peer); } catch (Throwable t) { throw failure(t); } }
         /** Encoded transactions this node proposes at the current height; cleared when it commits, so set the next height's list before advance. */
         public void setTransactions(byte[][] encodedTxs) {
@@ -1571,22 +1474,21 @@ public final class Aviary implements AutoCloseable {
         /** Prometheus text: chain height, blocks finalized, gossip received, relayed and dropped, timeouts fired, peers banned. */
         public String metrics() { return new String(invokeRes(netMetrics, h), StandardCharsets.UTF_8); }
         @Override public void close() {
-            if (!owner.isOpen()) return;
+            if (!h.isOpen()) return;
             eventHandle = hookEvents(netSetEventHook, h, eventHandle, null);
-            owner.close();
+            h.close();
         }
     }
     /** A consensus node for validator me of genesis, or an observer when me is NET_OBSERVER (bls key may then be null). */
     public NetNode newNetNode(byte[] genesis, int me, PortableAccount blsKey, long timestamp) {
         byte[] pk = blsKey == null ? new byte[0] : blsKey.publicKey(), sk = blsKey == null ? new byte[0] : blsKey.secret();
         try {
-            MemorySegment h = (MemorySegment) netNew.invoke(genesis, (long) genesis.length, me, pk, (long) pk.length, sk, (long) sk.length, timestamp);
-            if (h.address() == 0) throw new IllegalArgumentException("net node: malformed genesis or key");
+            long h = (long) netNew.invoke(genesis, (long) genesis.length, me, pk, (long) pk.length, sk, (long) sk.length, timestamp);
+            if (h == 0) throw new IllegalArgumentException("net node: malformed genesis or key");
             return new NetNode(h);
         } catch (Throwable t) { throw failure(t); }
     }
 
-    /** A fresh long term identity. */
     /** A record write signed by a hybrid Ed25519 + ML-DSA-65 account (version 2 envelope). */
     public byte[] signRecordTxHybrid(long chainId, long nonce, byte[] key, RecordOp op, byte[] value, byte[] publicKey, byte[] secret) {
         return call(recordTxSignHybrid, chainId, nonce, key, (byte) op.ordinal(), value, (long) value.length,
@@ -1611,21 +1513,20 @@ public final class Aviary implements AutoCloseable {
                 java.nio.ByteBuffer.wrap(f[2]).getShort() & 0xFFFF, f[3], f[4], f[5], f[6]);
     }
     /** An empty address book. */
-    public AddressBook newAddressBook() { return new AddressBook((MemorySegment) invokeNoArg(bookNew)); }
+    public AddressBook newAddressBook() { return new AddressBook((long) invokeNoArg(bookNew)); }
     /** A book decoded from its canonical encoding; records are verified only when merged. */
     public AddressBook decodeAddressBook(byte[] encoded) {
         try {
-            MemorySegment b = (MemorySegment) bookDecode.invoke(encoded, (long) encoded.length);
-            if (b.address() == 0) throw new IllegalArgumentException("address book: malformed encoding");
+            long b = (long) bookDecode.invoke(encoded, (long) encoded.length);
+            if (b == 0) throw new IllegalArgumentException("address book: malformed encoding");
             return new AddressBook(b);
         } catch (Throwable t) { throw failure(t); }
     }
     private Object invokeNoArg(NativeFunction mh) { try { return mh.invoke(); } catch (Throwable t) { throw failure(t); } }
     /** The peer records a node knows. add is the trusted local path; merge verifies every record and never overwrites a known id. */
     public final class AddressBook implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
-        private AddressBook(MemorySegment raw) { owner = new NativeHandle(raw, bookFree); h = owner.pointer(); }
+        private final NativeHandle h;
+        private AddressBook(long raw) { h = new NativeHandle(raw, bookFree); }
         public void add(byte[] record) {
             try { if ((int) bookAdd.invoke(h, record, (long) record.length) != 0) throw new IllegalArgumentException("address book: malformed record"); }
             catch (Throwable t) { throw failure(t); }
@@ -1643,7 +1544,7 @@ public final class Aviary implements AutoCloseable {
         public long size() { try { return (long) bookSize.invoke(h); } catch (Throwable t) { throw failure(t); } }
         public byte[][] records() { return splitBlobList(invokeRes(bookRecords, h)); }
         public byte[] encode() { return invokeRes(bookEncode, h); }
-        @Override public void close() { owner.close(); }
+        @Override public void close() { h.close(); }
     }
     /** A Noise identity: the X25519 static pair and the hybrid signature pair. */
     public record NoiseIdentity(PortableAccount noiseStatic, PortableAccount sig) {}
@@ -1657,23 +1558,22 @@ public final class Aviary implements AutoCloseable {
     /** The dialing side of a Noise link: its handshakeMessage is msg0. */
     public NoiseSession initiateNoiseSession(NoiseIdentity me, byte[] prologue) {
         byte[] id = noiseBlob(me);
-        try { return NoiseSession.of(this, (MemorySegment) noiseInitiate.invoke(id, (long) id.length, prologue, (long) prologue.length)); }
+        try { return NoiseSession.of(this, (long) noiseInitiate.invoke(id, (long) id.length, prologue, (long) prologue.length)); }
         catch (Throwable t) { throw failure(t); }
     }
     /** The accepting side, from msg0: its handshakeMessage is msg1. */
     public NoiseSession acceptNoiseSession(NoiseIdentity me, byte[] msg0, byte[] prologue) {
         byte[] id = noiseBlob(me);
-        try { return NoiseSession.of(this, (MemorySegment) noiseAccept.invoke(id, (long) id.length, msg0, (long) msg0.length, prologue, (long) prologue.length)); }
+        try { return NoiseSession.of(this, (long) noiseAccept.invoke(id, (long) id.length, msg0, (long) msg0.length, prologue, (long) prologue.length)); }
         catch (Throwable t) { throw failure(t); }
     }
     /** A Noise XX link with a post quantum identity proof; confidentiality is X25519. Pin peerIdentity. */
     public static final class NoiseSession implements AutoCloseable {
         private final Aviary bc;
-        private final NativeHandle owner;
-        private final MemorySegment h;
-        private NoiseSession(Aviary bc, MemorySegment raw) { this.bc = bc; owner = new NativeHandle(raw, bc.noiseFree); h = owner.pointer(); }
-        static NoiseSession of(Aviary bc, MemorySegment h) {
-            if (h.address() == 0) throw new IllegalArgumentException("noise: session refused");
+        private final NativeHandle h;
+        private NoiseSession(Aviary bc, long raw) { this.bc = bc; h = new NativeHandle(raw, bc.noiseFree); }
+        static NoiseSession of(Aviary bc, long h) {
+            if (h == 0) throw new IllegalArgumentException("noise: session refused");
             return new NoiseSession(bc, h);
         }
         private void check(NativeFunction mh, byte[] in, String what) {
@@ -1691,7 +1591,7 @@ public final class Aviary implements AutoCloseable {
         public byte[] handshakeHash() { return bc.invokeRes(bc.noiseHash, h); }
         public byte[] encrypt(byte[] plaintext) { return bc.call(bc.noiseEncrypt, h, plaintext, (long) plaintext.length); }
         public byte[] decrypt(byte[] record) { return bc.call(bc.noiseDecrypt, h, record, (long) record.length); }
-        @Override public void close() { owner.close(); }
+        @Override public void close() { h.close(); }
     }
     /**
      * A deterministic in-memory mesh of NetNodes for tests, simulations and single process networks.
@@ -1742,6 +1642,7 @@ public final class Aviary implements AutoCloseable {
         }
         @Override public void close() { nodes.forEach(NetNode::close); }
     }
+    /** A fresh long term identity. */
     public SecureIdentity generateSecureIdentity() {
         byte[][] p = splitBlobList(invokePtrRes(secIdentity));
         return new SecureIdentity(new PortableAccount(p[0], p[1]), new PortableAccount(p[2], p[3]));
@@ -1749,9 +1650,8 @@ public final class Aviary implements AutoCloseable {
     private byte[] invokePtrRes(NativeFunction mh) { try { return (byte[]) mh.invoke(); } catch (Throwable t) { throw failure(t); } }
     /** A confidential, mutually authenticated, post quantum hybrid link. Pin peerIdentity against the key you expect. */
     public final class SecureSession implements AutoCloseable {
-        private final NativeHandle owner;
-        private final MemorySegment h;
-        private SecureSession(MemorySegment raw) { owner = new NativeHandle(raw, secFree); h = owner.pointer(); }
+        private final NativeHandle h;
+        private SecureSession(long raw) { h = new NativeHandle(raw, secFree); }
         /** The handshake message this side must send: the first message for an initiator, the reply for a responder. */
         public byte[] handshakeMessage() { return invokeRes(secHandshake, h); }
         /** Initiator only: consumes the responder's reply. Throws when the responder does not verify. */
@@ -1763,42 +1663,38 @@ public final class Aviary implements AutoCloseable {
         public byte[] peerIdentity() { return invokeRes(secPeer, h); }
         public byte[] encrypt(byte[] plaintext) { return call(secEncrypt, h, plaintext, (long) plaintext.length); }
         public byte[] decrypt(byte[] frame) { return call(secDecrypt, h, frame, (long) frame.length); }
-        @Override public void close() { owner.close(); }
+        @Override public void close() { h.close(); }
     }
     /** Dialing side: encapsulates to the responder's KEM public key and authenticates with sig. */
     public SecureSession initiateSecureSession(byte[] responderKemPublic, PortableAccount sig) {
         try {
-            MemorySegment h = (MemorySegment) secInitiate.invoke(responderKemPublic, (long) responderKemPublic.length,
+            long h = (long) secInitiate.invoke(responderKemPublic, (long) responderKemPublic.length,
                     sig.publicKey(), (long) sig.publicKey().length, sig.secret(), (long) sig.secret().length);
-            if (h.address() == 0) throw new IllegalArgumentException("secure session: initiate failed");
+            if (h == 0) throw new IllegalArgumentException("secure session: initiate failed");
             return new SecureSession(h);
         } catch (Throwable t) { throw failure(t); }
     }
     /** Accepting side: consumes the initiator's first message under me; open at once. */
     public SecureSession acceptSecureSession(SecureIdentity me, byte[] firstMessage) {
         try {
-            MemorySegment h = (MemorySegment) secAccept.invoke(
+            long h = (long) secAccept.invoke(
                     me.kem().publicKey(), (long) me.kem().publicKey().length, me.kem().secret(), (long) me.kem().secret().length,
                     me.sig().publicKey(), (long) me.sig().publicKey().length, me.sig().secret(), (long) me.sig().secret().length,
                     firstMessage, (long) firstMessage.length);
-            if (h.address() == 0) throw new IllegalArgumentException("secure session: initiator refused");
+            if (h == 0) throw new IllegalArgumentException("secure session: initiator refused");
             return new SecureSession(h);
         } catch (Throwable t) { throw failure(t); }
     }
 
-    // -- FFM plumbing ---------------------------------------------------------
-    private NativeFunction h(String name, FunctionDescriptor type) {
-        return new NativeFunction(linker, lib, releases, name, type);
-    }
+    // -- Plumbing --------------------------------------------------------------
     /** What a failed call throws: the engine's own exception when there is one, never wrapped in another. */
     private static RuntimeException failure(Throwable t) {
         if (t instanceof Error e) throw e;
         return t instanceof RuntimeException e ? e : new IllegalStateException(t);
     }
-    private MemorySegment invokePtr(NativeFunction mh) { try { return (MemorySegment) mh.invoke(); } catch (Throwable t) { throw failure(t); } }
-    private byte[] invokeRes(NativeFunction mh, MemorySegment node) { return call(mh, node); }
+    private String text(NativeFunction mh) { return (String) invokeNoArg(mh); }
+    private byte[] invokeRes(NativeFunction mh, NativeHandle object) { return call(mh, object); }
     private byte[] call1(NativeFunction mh, byte[] in) { return call(mh, in); }
-    private String cstr(MemorySegment p) { return p.reinterpret(Long.MAX_VALUE).getString(0); }
 
     /** Nothing is held per instance: every node, chain and session is closed on
      *  its own, and the engine stays loaded for the life of the process, since

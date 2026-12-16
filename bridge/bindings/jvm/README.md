@@ -11,14 +11,14 @@ Requires JDK 22+ (FFM is stable since 22).
 
 ```bash
 # from this directory; build the native lib first: (cd ../../.. && cmake --build build)
-javac src/aviary/*.java -d out
+javac {src,ffm,demo}/aviary/*.java -d out
 LIB="$PWD/../../../build/libaviary_c.dylib"
 
 # Java
 java --enable-native-access=ALL-UNNAMED -cp out -Daviary.path="$LIB" aviary.Main
 
 # Kotlin
-kotlinc Demo.kt -cp out -include-runtime -d demo.jar
+kotlinc demo/Demo.kt -cp out -include-runtime -d demo.jar
 java --enable-native-access=ALL-UNNAMED -cp out:demo.jar -Daviary.path="$LIB" DemoKt
 ```
 
@@ -26,6 +26,10 @@ The native library is resolved by `NativeLoader`: `-Daviary.path` / env
 `AVIARY_DYLIB` (dev), else a bundled `/native/<os>-<arch>/` resource, else
 the repo `build/` dir. Every engine is self contained, one library per
 platform.
+
+`src/` is the API and has no native access of its own: `aviary-android` compiles
+the same files. `ffm/` connects it to the engine with FFM, `demo/` holds the
+programs above. The jar contains `src/`, `ffm/` and the engines.
 
 ## Surface
 

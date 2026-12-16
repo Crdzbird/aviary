@@ -32,11 +32,11 @@ echo "-- 5/6  JVM binding (Java + Kotlin) ----------------------------------"
 if command -v javac >/dev/null 2>&1; then
   LIB="$ROOT/build/libaviary_c.dylib"
   [[ -f "$LIB" ]] || LIB="$ROOT/build/libaviary_c.so"
-  ( cd bridge/bindings/jvm && javac src/aviary/*.java -d out \
+  ( cd bridge/bindings/jvm && javac {src,ffm,demo}/aviary/*.java -d out \
       && java --enable-native-access=ALL-UNNAMED -cp out -Daviary.path="$LIB" aviary.Main >/dev/null \
       && echo "  Java demo OK" )
   if command -v kotlinc >/dev/null 2>&1; then
-    ( cd bridge/bindings/jvm && kotlinc Demo.kt -cp out -include-runtime -d demo.jar 2>/dev/null \
+    ( cd bridge/bindings/jvm && kotlinc demo/Demo.kt -cp out -include-runtime -d demo.jar 2>/dev/null \
         && java --enable-native-access=ALL-UNNAMED -cp out:demo.jar -Daviary.path="$LIB" DemoKt >/dev/null \
         && echo "  Kotlin demo OK" )
   fi

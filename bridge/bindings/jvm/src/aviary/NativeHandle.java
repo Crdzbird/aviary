@@ -1,28 +1,47 @@
 package aviary;
 
-import java.lang.foreign.Arena;
-import java.lang.foreign.MemorySegment;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * An object the engine allocated, freed exactly once. Its pointer belongs to a
- * scope of its own: once closed, any call that still passes it throws
- * IllegalStateException, and closing during a call on another thread does too.
+ * An object the engine allocated, freed exactly once. A call that uses it after
+ * that throws IllegalStateException, and so does closing it during a call,
+ * whether from another thread or from one of its own callbacks.
  */
 final class NativeHandle implements AutoCloseable {
-    private final Arena scope = Arena.ofShared();
-    private final MemorySegment pointer;
+    private static final int CLOSED = -1;
 
-    NativeHandle(MemorySegment raw, NativeFunction free) {
-        pointer = raw.reinterpret(scope, address -> {
-            try { free.invoke(address); } catch (Throwable t) { throw new IllegalStateException("native free failed", t); }
-        });
+    private final AtomicInteger calls = new AtomicInteger();
+    private final long address;
+    private final NativeFunction free;
+
+    NativeHandle(long address, NativeFunction free) {
+        this.address = address;
+        this.free = free;
     }
 
-    MemorySegment pointer() { return pointer; }
+    /** The object's address, which stays valid until {@link #release}. */
+    long acquire() {
+        int current = calls.get();
+        while (current != CLOSED) {
+            if (calls.compareAndSet(current, current + 1)) return address;
+            current = calls.get();
+        }
+        throw new IllegalStateException("already closed");
+    }
 
-    boolean isOpen() { return scope.scope().isAlive(); }
+    void release() { calls.decrementAndGet(); }
+
+    boolean isOpen() { return calls.get() != CLOSED; }
 
     @Override public void close() {
-        if (isOpen()) scope.close();
+        if (!calls.compareAndSet(0, CLOSED)) {
+            if (isOpen()) throw new IllegalStateException("closed during a call");
+            return;
+        }
+        try {
+            free.invoke(address);
+        } catch (Throwable t) {
+            throw new IllegalStateException("native free failed", t);
+        }
     }
 }
