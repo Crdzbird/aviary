@@ -3,7 +3,9 @@
    is more than that format holds, and sections marked to be merged by name
    could be replaced by another library's copy in the final program. One
    section per kind solves both, with the code in four because a section can
-   have 65535 relocations at most. .drectve only aligned C common symbols, which
+   have 65535 relocations at most. The unwind table is not called .pdata: ld
+   sorts a section of that name by address, which here are not known yet, and
+   exceptions would find the wrong function. .drectve only aligned C common symbols, which
    get storage in .bss here. */
 OUTPUT_FORMAT(pe-x86-64)
 SECTIONS
@@ -14,7 +16,7 @@ SECTIONS
   .text$d : { *(.text .text.* .text$*) }
   .data : { *(.data .data.* .data$*) }
   .rdata : { *(.rdata .rdata.* .rdata$* .rodata .rodata.*) }
-  .pdata : { *(.pdata .pdata.* .pdata$*) }
+  .pdata$aviary : { *(.pdata .pdata.* .pdata$*) }
   .xdata : { *(.xdata .xdata.* .xdata$*) }
   .tls$aviary : { *(.tls .tls$*) }
   .bss : { *(.bss .bss.* .bss$*) *(COMMON) }
