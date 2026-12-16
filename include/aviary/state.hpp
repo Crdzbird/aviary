@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "aviary/crypto.hpp"
@@ -39,6 +41,14 @@ class StateMachine {
   /// The fee a valid [tx] pays against the CURRENT (pre-apply) state - 0 for a
   /// model with no fee. Used to build execution receipts; call before apply().
   virtual codec::u128 tx_fee(const Transaction& /*tx*/) const { return 0; }
+
+  /// For a model where each sender numbers its transactions and the state takes
+  /// them strictly in order: the number [tx] carries. Nullopt for any other
+  /// model and for a malformed body.
+  virtual std::optional<std::uint64_t> sequence(const Transaction& /*tx*/) const { return std::nullopt; }
+  /// The number the next transaction of the sender at [address] must carry;
+  /// nullopt for a model without one.
+  virtual std::optional<std::uint64_t> next_sequence(const Hash& /*address*/) const { return std::nullopt; }
 
   /// Deep copy, so the pipeline can apply a block atomically on a working copy
   /// and commit only on success.

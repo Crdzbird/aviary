@@ -1,6 +1,6 @@
-#include <memory>
 #include "aviary/ledger.hpp"
 
+#include <memory>
 #include <optional>
 #include <stdexcept>
 
@@ -10,7 +10,7 @@ namespace {
 // Total encoded size of a block's transactions - the quantity ChainSpec bounds.
 std::uint64_t total_tx_bytes(const std::vector<Transaction>& txs) {
   std::uint64_t n = 0;
-  for (const auto& tx : txs) n += tx.encode().size();
+  for (const auto& tx : txs) n += tx.encoded_size();
   return n;
 }
 
@@ -23,6 +23,14 @@ std::string block_limit_error(const ChainSpec& spec, const std::vector<Transacti
     return "block exceeds max byte size";
   }
   return {};
+}
+
+// Whether two headers on the same tip describe the same execution. The
+// timestamp and the consensus data do not take part in it.
+bool same_execution(const BlockHeader& a, const BlockHeader& b) {
+  return a.version == b.version && a.height == b.height && a.parent_hash == b.parent_hash &&
+         a.tx_root == b.tx_root && a.state_root == b.state_root && a.receipt_root == b.receipt_root &&
+         a.anchor_root == b.anchor_root && a.ops_root == b.ops_root && a.subchain_root == b.subchain_root;
 }
 }  // namespace
 
@@ -133,113 +141,88 @@ Block Ledger::build_block(std::vector<Transaction> txs, std::uint64_t timestamp,
     block.ops = std::move(ops);
   }
   block.transactions = std::move(txs);
+  prepared_ = Prepared{block.header, Worked{std::move(working), std::move(receipts), std::move(reg), std::move(dyn)}};
   return block;
 }
 
-BlockError Ledger::run_block(const Block& block, Worked& out) const {
-  // 2. Header checks (1. decode happened to construct the Block).
-  if (BlockError he = check_header(block.header); !he.ok) return he;
-
-  // 2a. Block-size ceilings: reject an oversized block before doing per-tx work,
-  // so a peer cannot force O(huge) verification with one message.
-  if (std::string e = block_limit_error(spec_, block.transactions); !e.empty()) {
-    return BlockError::failure(e);
-  }
-
-  // 3. Recompute and compare the transaction root.
-  std::vector<Hash> leaves;
-  leaves.reserve(block.transactions.size());
-  for (const auto& tx : block.transactions) leaves.push_back(tx_leaf_hash(tx.encode()));
-  if (tx_root_from_leaves(leaves) != block.header.tx_root) {
-    return BlockError::failure("tx_root mismatch");
-  }
-
-  // 3b/3c. Subchain anchors (docs/design/SUBCHAINS.md section 6): structural root +
-  // order first, then the per-header light-client verification - all on a
-  // working copy of the registry, BEFORE any transaction work.
+BlockError Ledger::check_contents(const Block& block, const std::vector<Hash>& leaves) const {
+  if (tx_root_from_leaves(leaves) != block.header.tx_root) return BlockError::failure("tx_root mismatch");
   if (!block.anchors.empty() && !registry_ && !dynamic_)
     return BlockError::failure("anchors on a chain with no subchain policy");
   if (!block.ops.empty() && !dynamic_)
     return BlockError::failure("registry operations on a chain with no dynamic subchain policy");
+  if ((registry_ || dynamic_) && compute_anchor_root(block.anchors) != block.header.anchor_root)
+    return BlockError::failure("anchor_root mismatch");
+  if (dynamic_ && compute_ops_root(block.ops) != block.header.ops_root)
+    return BlockError::failure("ops_root mismatch");
+  return BlockError::success();
+}
+
+// Runs the block on a working copy: the subchain anchors first
+// (docs/design/SUBCHAINS.md section 6), then each transaction, then the roots.
+BlockError Ledger::execute(const Block& block, const std::vector<Hash>& leaves, Worked& out) const {
   out.dynamic = dynamic_;
   if (out.dynamic) {
-    if (compute_anchor_root(block.anchors) != block.header.anchor_root) {
-      return BlockError::failure("anchor_root mismatch");
-    }
-    if (compute_ops_root(block.ops) != block.header.ops_root) {
-      return BlockError::failure("ops_root mismatch");
-    }
-    if (std::string e = out.dynamic->apply(block.header.height, block.ops, block.anchors); !e.empty()) {
+    if (std::string e = out.dynamic->apply(block.header.height, block.ops, block.anchors); !e.empty())
       return BlockError::failure("invalid subchain content: " + e);
-    }
   }
   out.registry = registry_;
   if (out.registry) {
-    if (compute_anchor_root(block.anchors) != block.header.anchor_root) {
-      return BlockError::failure("anchor_root mismatch");
-    }
-    if (std::string e = out.registry->apply_anchors(block.anchors); !e.empty()) {
+    if (std::string e = out.registry->apply_anchors(block.anchors); !e.empty())
       return BlockError::failure("invalid anchor: " + e);
-    }
   }
 
-  // 4. Per-tx: signature verify -> state validate -> apply, on a working copy so
-  // the commit is all-or-nothing.
   out.state = state_->clone();
   const bool with_receipts = block.header.version >= 2;
-  out.receipts.clear();
   for (std::size_t i = 0; i < block.transactions.size(); ++i) {
     const Transaction& tx = block.transactions[i];
-    if (tx.chain_id != spec_.chain_id) {
-      return BlockError::failure("tx chain_id mismatch");
-    }
-    if (!spec_.accepts(tx.algo())) {
-      return BlockError::failure("signature scheme not accepted by chain");
-    }
-    if (!sig_cache_->verify(tx, leaves[i])) {
-      return BlockError::failure("invalid tx signature");
-    }
+    if (tx.chain_id != spec_.chain_id) return BlockError::failure("tx chain_id mismatch");
+    if (!spec_.accepts(tx.algo())) return BlockError::failure("signature scheme not accepted by chain");
+    if (!sig_cache_->verify(tx, leaves[i])) return BlockError::failure("invalid tx signature");
     const ValidationResult vr = out.state->validate(tx);
     if (!vr.ok) return BlockError::failure("invalid tx: " + vr.error);
     if (with_receipts) out.receipts.push_back(Receipt{1, out.state->tx_fee(tx)});  // pre-apply
     out.state->apply(tx);
   }
 
-  // 5. Recompute and compare the post-state root.
-  if (out.state->state_root() != block.header.state_root) {
-    return BlockError::failure("state_root mismatch");
-  }
-
-  // 5a. Recompute and compare the execution receipt root (version-2 headers).
-  if (with_receipts && compute_receipt_root(out.receipts) != block.header.receipt_root) {
+  if (out.state->state_root() != block.header.state_root) return BlockError::failure("state_root mismatch");
+  if (with_receipts && compute_receipt_root(out.receipts) != block.header.receipt_root)
     return BlockError::failure("receipt_root mismatch");
-  }
-
-  // 5b. The post-anchor registry commitment.
-  if (out.registry && out.registry->root() != block.header.subchain_root) {
+  if (out.registry && out.registry->root() != block.header.subchain_root)
     return BlockError::failure("subchain_root mismatch");
-  }
-  if (out.dynamic && out.dynamic->root() != block.header.subchain_root) {
+  if (out.dynamic && out.dynamic->root() != block.header.subchain_root)
     return BlockError::failure("subchain_root mismatch");
-  }
   return BlockError::success();
 }
 
-BlockError Ledger::validate_block(const Block& block) const {
-  Worked scratch;
-  return run_block(block, scratch);  // scratch is dropped: no state change
+// Every check of a block on the current tip. On success prepared_ holds its
+// result. The size limits come before any work per transaction, so a peer
+// cannot force much of it with one message.
+BlockError Ledger::prepare(const Block& block) const {
+  if (BlockError e = check_header(block.header); !e.ok) return e;
+  if (std::string e = block_limit_error(spec_, block.transactions); !e.empty()) return BlockError::failure(e);
+  std::vector<Hash> leaves;
+  leaves.reserve(block.transactions.size());
+  for (const auto& tx : block.transactions) leaves.push_back(tx_leaf_hash(tx.encode()));
+  if (BlockError e = check_contents(block, leaves); !e.ok) return e;
+  if (prepared_ && same_execution(prepared_->header, block.header)) return BlockError::success();
+  Worked result;
+  if (BlockError e = execute(block, leaves, result); !e.ok) return e;
+  prepared_ = Prepared{block.header, std::move(result)};
+  return BlockError::success();
 }
 
+BlockError Ledger::validate_block(const Block& block) const { return prepare(block); }
+
 BlockError Ledger::process_block(const Block& block) {
-  Worked w;
-  if (BlockError e = run_block(block, w); !e.ok) return e;
-  // 6. (consensus verification - the engine's job)
-  // 7. Commit atomically.
-  state_ = std::move(w.state);
-  last_receipts_ = std::move(w.receipts);
-  if (w.registry) registry_ = std::move(w.registry);
-  if (w.dynamic) {
-    dynamic_ = std::move(w.dynamic);
+  if (BlockError e = prepare(block); !e.ok) return e;
+  Worked result = std::move(prepared_->result);
+  prepared_.reset();
+  state_ = std::move(result.state);
+  last_receipts_ = std::move(result.receipts);
+  if (result.registry) registry_ = std::move(result.registry);
+  if (result.dynamic) {
+    dynamic_ = std::move(result.dynamic);
     dynamic_->compact();
   }
   tip_ = block.header;

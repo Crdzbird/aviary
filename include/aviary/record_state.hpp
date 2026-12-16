@@ -63,6 +63,8 @@ class RecordStateMachine : public StateMachine {
   Hash state_root() const override;
   ValidationResult validate(const Transaction& tx) const override;
   void apply(const Transaction& tx) override;
+  std::optional<std::uint64_t> sequence(const Transaction& tx) const override;
+  std::optional<std::uint64_t> next_sequence(const Hash& address) const override;
   std::unique_ptr<StateMachine> clone() const override;
   Bytes serialize() const override;
   static std::unique_ptr<RecordStateMachine> deserialize(codec::ByteView bytes);

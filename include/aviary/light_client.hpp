@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "aviary/commit_verifier.hpp"
 #include "aviary/consensus.hpp"
 #include "aviary/types.hpp"
 
@@ -42,12 +43,13 @@ class LightClient {
   /// for the NEXT header (which also certified the trusted tip).
   LightClient(std::uint64_t chain_id, consensus::ValidatorSet vset,
               BlockHeader trusted_tip)
-      : chain_id_(chain_id), vset_(vset), tip_vset_(std::move(vset)), tip_(std::move(trusted_tip)) {}
+      : chain_id_(chain_id), vset_(vset), tip_vset_(std::move(vset)), tip_(std::move(trusted_tip)), verifier_(chain_id) {}
   /// Resume mid-chain across a validator-set change: [vset] is in force for the
   /// next header, [tip_vset] is the set that certified [trusted_tip].
   LightClient(std::uint64_t chain_id, consensus::ValidatorSet vset, BlockHeader trusted_tip,
               consensus::ValidatorSet tip_vset)
-      : chain_id_(chain_id), vset_(std::move(vset)), tip_vset_(std::move(tip_vset)), tip_(std::move(trusted_tip)) {}
+      : chain_id_(chain_id), vset_(std::move(vset)), tip_vset_(std::move(tip_vset)), tip_(std::move(trusted_tip)),
+        verifier_(chain_id) {}
 
   const BlockHeader& tip() const { return tip_; }
   std::uint64_t height() const { return tip_.height; }
@@ -106,6 +108,7 @@ class LightClient {
   consensus::ValidatorSet vset_;      // in force for the next header
   consensus::ValidatorSet tip_vset_;  // certified the tip
   BlockHeader tip_;
+  mutable consensus::CommitVerifier verifier_;
   std::uint32_t trust_num_ = 1, trust_den_ = 3;
   std::uint64_t max_skip_ = 0;
 };

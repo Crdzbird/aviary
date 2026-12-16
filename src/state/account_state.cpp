@@ -143,6 +143,16 @@ codec::u128 AccountStateMachine::tx_fee(const Transaction& tx) const {
   return flat_fee_ + tx.declared_fee();
 }
 
+std::optional<std::uint64_t> AccountStateMachine::sequence(const Transaction& tx) const {
+  try {
+    return decode_transfer(tx.body).nonce;
+  } catch (const codec::CodecError&) {
+    return std::nullopt;
+  }
+}
+
+std::optional<std::uint64_t> AccountStateMachine::next_sequence(const Hash& address) const { return account(address).nonce; }
+
 std::unique_ptr<StateMachine> AccountStateMachine::clone() const {
   return std::make_unique<AccountStateMachine>(*this);
 }

@@ -31,6 +31,7 @@ RoundDriver::RoundDriver(std::uint64_t chain_id, ValidatorSet vset, std::uint32_
       timestamp_(timestamp),
       height_(ledger->tip().height + 1),
       sm_(make_config()),
+      verifier_(chain_id),
       prev_vset_(vset_) {}
 
 Hash RoundDriver::get_value() {
@@ -59,7 +60,7 @@ bool RoundDriver::check_applicable(const Hash& block_id) {
   const BlockHeader& h = it->second.header;
   if (h.height != height_) return false;
   if (h.parent_hash != ledger_->tip().hash()) return false;
-  if (!validate_consensus_data(chain_id_, vset_, prev_vset_, h, ledger_->tip().hash()).ok) return false;
+  if (!validate_consensus_data(verifier_, vset_, prev_vset_, h, ledger_->tip().hash()).ok) return false;
   // Never accept a block the ledger would refuse at commit (txs, roots,
   // subchain anchors): a certified-but-unapplicable block would strand the
   // height. Full dry run, no state change.
@@ -143,21 +144,29 @@ RoundDriver::Output dropped() { return with_verdict(RoundDriver::Output::Verdict
 }  // namespace
 
 RoundDriver::Output RoundDriver::deliver(const wire::ConsensusMsg& msg) {
+  return deliver_from(Origin::kPeer, msg);
+}
+
+RoundDriver::Output RoundDriver::deliver_own(const wire::ConsensusMsg& msg) {
+  return deliver_from(msg.sender == me_ ? Origin::kSelf : Origin::kPeer, msg);
+}
+
+RoundDriver::Output RoundDriver::deliver_from(Origin origin, const wire::ConsensusMsg& msg) {
   if (msg.height != height_) return with_verdict(Output::Verdict::kUnjudged);
-  Output out = judge(msg);
+  Output out = judge(origin, msg);
   // Once we committed, our validator set may already be the next height's: a
   // late message we cannot place may still be what a slower peer needs.
   if (committed_ && out.verdict == Output::Verdict::kDropped) out.verdict = Output::Verdict::kUnjudged;
   return out;
 }
 
-RoundDriver::Output RoundDriver::judge(const wire::ConsensusMsg& msg) {
+RoundDriver::Output RoundDriver::judge(Origin origin, const wire::ConsensusMsg& msg) {
   if (msg.sender >= vset_.size()) return dropped();
   if (msg.round > sm_.round() && msg.round - sm_.round() > limits_.rounds_ahead) return dropped();
   switch (msg.kind) {
     case 0: return accept_proposal(msg);
     case 1:
-    case 2: return accept_vote(msg);
+    case 2: return accept_vote(origin, msg);
     default: return dropped();
   }
 }
@@ -183,7 +192,7 @@ RoundDriver::Output RoundDriver::accept_proposal(const wire::ConsensusMsg& msg) 
   return run(sm_.receive(cm));
 }
 
-RoundDriver::Output RoundDriver::accept_vote(const wire::ConsensusMsg& msg) {
+RoundDriver::Output RoundDriver::accept_vote(Origin origin, const wire::ConsensusMsg& msg) {
   // The signature covers the block id, with zero for nil, and none of the
   // other fields: a vote that disagrees with that was altered on the way.
   if (!msg.block.empty() || msg.valid_round != -1) return dropped();
@@ -204,7 +213,8 @@ RoundDriver::Output RoundDriver::accept_vote(const wire::ConsensusMsg& msg) {
   }
   const Hash bid = msg.has_value ? msg.block_id : crypto::zero_hash();
   const Bytes signing = vote_signing_bytes(chain_id_, height_, msg.round, bid, msg.sender);
-  if (!crypto::bls_verify(view(signing), view(msg.signature), view(vset_.at(msg.sender).bls_pubkey)))
+  if (origin == Origin::kPeer &&
+      !crypto::bls_verify(view(signing), view(msg.signature), view(vset_.at(msg.sender).bls_pubkey)))
     return dropped();
   if (unknown) ++unknown_votes_[slot];
   if (precommit) precommit_sigs_[msg.round][bid][msg.sender] = msg.signature;
@@ -239,6 +249,7 @@ RoundDriver::Output RoundDriver::on_timeout(Step step, std::uint32_t round) {
 
 RoundDriver::Output RoundDriver::advance() {
   if (!committed_) return {};  // nothing finalized yet
+  verifier_.trust_votes(prev_vset_, *cert_, std::move(precommit_sigs_[cert_->round][cert_->block_id]));
   last_commit_ = cert_;        // certifies the block we just committed
   height_ = ledger_->tip().height + 1;
   sm_ = RoundStateMachine(make_config());
@@ -270,6 +281,7 @@ void RoundDriver::commit(std::uint32_t round, const Value& value) {
   std::optional<CommitCertificate> cert =
       aggregate_commit(chain_id_, vset_, height_, round, id, votes, true);
   if (!cert) return;  // not enough valid precommits (should not happen at decide)
+  verifier_.trust(vset_, *cert);
 
   if (ledger_->process_block(bit->second).ok) {
     cert_ = std::move(cert);

@@ -42,8 +42,8 @@ bool GossipOverlay::seen(const Bytes& message) const {
   return seen_.count(message_id(message)) != 0;
 }
 
-std::vector<GossipOverlay::Relay> GossipOverlay::flood(const Bytes& message,
-                                                       std::optional<std::uint32_t> except) {
+std::vector<GossipOverlay::Relay> GossipOverlay::flood(const SharedBytes& message,
+                                                       std::optional<std::uint32_t> except) const {
   std::vector<Relay> out;
   out.reserve(peers_.size());
   for (std::uint32_t peer : peers_) {
@@ -54,18 +54,20 @@ std::vector<GossipOverlay::Relay> GossipOverlay::flood(const Bytes& message,
   return out;
 }
 
-std::vector<GossipOverlay::Relay> GossipOverlay::originate(const Bytes& message) {
+std::vector<GossipOverlay::Relay> GossipOverlay::originate(const SharedBytes& message) {
   mark_seen(message_id(message));  // never re-accept our own message
   return flood(message, std::nullopt);
 }
 
+std::optional<SharedBytes> GossipOverlay::accept(std::uint32_t from, const Bytes& message) {
+  if (banned_.count(from) || !mark_seen(message_id(message))) return std::nullopt;
+  return SharedBytes(message);
+}
+
 std::vector<GossipOverlay::Relay> GossipOverlay::on_receive(std::uint32_t from,
                                                             const Bytes& message) {
-  if (banned_.count(from)) return {};       // ignore anything from a banned peer
-  if (!mark_seen(message_id(message))) {
-    return {};  // already seen -> drop (stops loops and floods)
-  }
-  return flood(message, from);
+  const std::optional<SharedBytes> fresh = accept(from, message);
+  return fresh ? relay(from, *fresh) : std::vector<Relay>{};
 }
 
 bool GossipOverlay::penalize(std::uint32_t peer, int weight) {

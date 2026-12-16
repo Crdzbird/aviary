@@ -66,8 +66,8 @@ class CodecWriter {
   void write_biguint(ByteView magnitude);
 
   /// Count-prefixed list; encode_elem(writer, item) per element, in order.
-  template <class T, class F>
-  void write_list(const std::vector<T>& items, F&& encode_elem) {
+  template <class Items, class F>
+  void write_list(const Items& items, F&& encode_elem) {
     if (items.size() > kMaxListLength) {
       throw std::out_of_range("write_list: exceeds kMaxListLength");
     }

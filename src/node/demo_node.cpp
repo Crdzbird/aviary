@@ -149,6 +149,7 @@ std::uint64_t DemoNode::produce_block(std::uint64_t timestamp) {
   std::vector<Hash> ids;
   for (const auto& t : blk.transactions) ids.push_back(t.txid());
   mempool_.remove(ids);
+  mempool_.remove_stale(engine_->ledger().state());
   return engine_->height();
 }
 

@@ -26,13 +26,13 @@ NetworkedNode::Outbound NetworkedNode::emit(const consensus::RoundDriver::Output
   while (!pending.empty()) {
     wire::Message m = std::move(pending.front());
     pending.pop_front();
-    const Bytes payload = m.encode();
+    const SharedBytes payload(m.encode());
 
     auto relays = gossip_.originate(payload);  // marks seen -> peers' echoes dedup
     o.relays.insert(o.relays.end(), relays.begin(), relays.end());
     remember(payload);  // catch-up log for links that (re)connect later
 
-    consensus::RoundDriver::Output more = driver_.deliver(wire::as_consensus(m));
+    consensus::RoundDriver::Output more = driver_.deliver_own(wire::as_consensus(m));
     for (auto& mm : more.broadcasts) pending.push_back(std::move(mm));
     for (const auto& t : more.timeouts) o.timeouts.push_back(t);
   }
@@ -67,38 +67,31 @@ NetworkedNode::Outbound NetworkedNode::start() {
 
 NetworkedNode::Outbound NetworkedNode::on_gossip(std::uint32_t from, const Bytes& payload) {
   metrics_.counter("aviary_gossip_received_total", "gossip payloads received").inc();
-  if (gossip_.banned(from)) {  // a banned peer is silenced entirely
-    metrics_.counter("aviary_gossip_dropped_total", "gossip payloads dropped (banned or seen)").inc();
-    return {};
-  }
-
-  // Dedup at the overlay: a message that already flooded through here is dropped
-  // (this is what bounds traffic and stops loops), so the driver sees each unique
-  // message exactly once.
-  if (gossip_.seen(payload)) {
+  // A banned peer is silenced, and a message that already came through here is
+  // dropped: that bounds the traffic, and the driver sees each message once.
+  const std::optional<SharedBytes> fresh = gossip_.accept(from, payload);
+  if (!fresh) {
     metrics_.counter("aviary_gossip_dropped_total", "gossip payloads dropped (banned or seen)").inc();
     return {};
   }
 
   Outbound o;
-  o.relays = gossip_.on_receive(from, payload);  // marks seen; relays to peers != from
-
-  // Decode and feed the consensus driver; any consensus it emits is gossiped.
   // Only a message that held up is relayed, so garbage stops at the first node.
   try {
-    wire::Message m = wire::Message::decode_all(view(payload));
-    if (m.type == wire::MessageType::kConsensus) {
+    const wire::Message m = wire::Message::decode_all(view(payload));
+    if (m.type != wire::MessageType::kConsensus) {
+      o.relays = gossip_.relay(from, *fresh);
+    } else {
       using Verdict = consensus::RoundDriver::Output::Verdict;
       const consensus::RoundDriver::Output result = driver_.deliver(wire::as_consensus(m));
-      if (result.verdict == Verdict::kDropped) o.relays.clear();
-      if (result.verdict == Verdict::kAccepted) remember(payload);
+      if (result.verdict != Verdict::kDropped) o.relays = gossip_.relay(from, *fresh);
+      if (result.verdict == Verdict::kAccepted) remember(*fresh);
       Outbound produced = emit(result);
       o.relays.insert(o.relays.end(), produced.relays.begin(), produced.relays.end());
       o.timeouts = std::move(produced.timeouts);
     }
   } catch (...) {
-    // Undecodable payload = misbehavior. It already deduped (won't re-flood), and
-    // a peer that keeps sending garbage crosses the ban threshold and is cut off.
+    // Undecodable: a peer that keeps sending garbage crosses the ban threshold.
     o.relays.clear();
     if (gossip_.penalize(from)) metrics_.counter("aviary_peers_banned_total", "peers banned").inc();
   }
@@ -107,12 +100,12 @@ NetworkedNode::Outbound NetworkedNode::on_gossip(std::uint32_t from, const Bytes
   return o;
 }
 
-void NetworkedNode::remember(const Bytes& payload) {
+void NetworkedNode::remember(const SharedBytes& payload) {
   replay_.push_back(payload);
   replay_bytes_ += payload.size();
   while (replay_bytes_ > kMaxReplayBytes && replay_.size() > 1) {
     replay_bytes_ -= replay_.front().size();
-    replay_.erase(replay_.begin());
+    replay_.pop_front();
   }
 }
 

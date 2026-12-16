@@ -14,7 +14,7 @@ LightClient::Result LightClient::accept(const BlockHeader& h,
   if (cert.height != h.height) return Result::failure("certificate height mismatch");
   if (cert.block_id != h.hash()) return Result::failure("certificate is for a different header");
 
-  if (consensus::CommitError ce = consensus::verify_commit(chain_id_, vset_, cert);
+  if (consensus::CommitError ce = verifier_.verify(vset_, cert);
       !ce.ok) {
     return Result::failure("invalid commit certificate: " + ce.error);
   }
@@ -25,7 +25,7 @@ LightClient::Result LightClient::accept(const BlockHeader& h,
   // ancestor was finalized, not merely linked. An announced change (checked
   // well-formed here) takes effect for the header after this one.
   if (consensus::CommitError ce =
-          consensus::validate_consensus_data(chain_id_, vset_, tip_vset_, h, tip_.hash());
+          consensus::validate_consensus_data(verifier_, vset_, tip_vset_, h, tip_.hash());
       !ce.ok) {
     return Result::failure("invalid consensus data: " + ce.error);
   }
@@ -63,7 +63,7 @@ LightClient::Result LightClient::check_skip(const BlockHeader& h, const consensu
     catch (const std::exception& e) { return Result::failure(std::string("invalid next validator set: ") + e.what()); }
   }
   // 2. h's own finality rule under its own set.
-  if (consensus::CommitError ce = consensus::verify_commit(chain_id_, h_set, cert); !ce.ok)
+  if (consensus::CommitError ce = verifier_.verify(h_set, cert); !ce.ok)
     return Result::failure("invalid commit certificate: " + ce.error);
   // 3. Overlap with the set WE trust: signers' power counted in OUR set.
   std::uint64_t overlap = 0;

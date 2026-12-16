@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "aviary/crypto.hpp"
+#include "aviary/shared_bytes.hpp"
 #include "aviary/types.hpp"
 
 namespace aviary::consensus {
@@ -73,16 +74,23 @@ class GossipOverlay {
   /// A message to relay to a specific peer.
   struct Relay {
     std::uint32_t to;
-    Bytes message;
+    SharedBytes message;
   };
 
   /// Originate [message] from this node -> relay it to every peer.
-  std::vector<Relay> originate(const Bytes& message);
+  std::vector<Relay> originate(const SharedBytes& message);
 
   /// Handle [message] received from peer [from]. If [from] is banned, drop it.
   /// If it is new, mark it seen and relay it to every peer except [from]
   /// (returned); if already seen, return nothing (dedup - stops loops/floods).
   std::vector<Relay> on_receive(std::uint32_t from, const Bytes& message);
+
+  /// The first half of on_receive: marks [message] seen and returns it, or
+  /// returns nullopt when [from] is banned or the message is not new. A caller
+  /// that checks messages before passing them on calls relay() afterwards.
+  std::optional<SharedBytes> accept(std::uint32_t from, const Bytes& message);
+  /// [message] for every peer except [from].
+  std::vector<Relay> relay(std::uint32_t from, const SharedBytes& message) const { return flood(message, from); }
 
   /// Whether this node has already processed [message] (within the window).
   bool seen(const Bytes& message) const;
@@ -96,7 +104,7 @@ class GossipOverlay {
   int score(std::uint32_t peer) const;
 
  private:
-  std::vector<Relay> flood(const Bytes& message, std::optional<std::uint32_t> except);
+  std::vector<Relay> flood(const SharedBytes& message, std::optional<std::uint32_t> except) const;
   bool mark_seen(const Hash& id);  // insert into the bounded window; true if newly seen
   void ban(std::uint32_t peer);
 

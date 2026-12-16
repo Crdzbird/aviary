@@ -144,7 +144,15 @@ class Ledger {
     std::optional<SubchainRegistry> registry;
     std::optional<DynamicSubchainRegistry> dynamic;
   };
-  BlockError run_block(const Block& block, Worked& out) const;
+  /// The result of the last block this ledger built or validated, so the same
+  /// block is not executed again when it is validated or applied.
+  struct Prepared {
+    BlockHeader header;
+    Worked result;
+  };
+  BlockError check_contents(const Block& block, const std::vector<Hash>& leaves) const;
+  BlockError execute(const Block& block, const std::vector<Hash>& leaves, Worked& out) const;
+  BlockError prepare(const Block& block) const;
 
   ChainSpec spec_;
   std::unique_ptr<StateMachine> state_;
@@ -152,6 +160,7 @@ class Ledger {
   std::vector<Receipt> last_receipts_;
   std::optional<SubchainRegistry> registry_;  // parent chains only
   std::optional<DynamicSubchainRegistry> dynamic_;
+  mutable std::optional<Prepared> prepared_;
   std::shared_ptr<SignatureCache> sig_cache_ = std::make_shared<SignatureCache>();
 };
 

@@ -123,6 +123,16 @@ void RecordStateMachine::apply(const Transaction& tx) {
   store(w.key, std::move(next));
 }
 
+std::optional<std::uint64_t> RecordStateMachine::sequence(const Transaction& tx) const {
+  try {
+    return decode_write(tx.body).nonce;
+  } catch (const codec::CodecError&) {
+    return std::nullopt;
+  }
+}
+
+std::optional<std::uint64_t> RecordStateMachine::next_sequence(const Hash& address) const { return nonce(address); }
+
 std::unique_ptr<StateMachine> RecordStateMachine::clone() const {
   return std::make_unique<RecordStateMachine>(*this);
 }
