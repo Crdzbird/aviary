@@ -104,6 +104,16 @@ Hash UtxoStateMachine::state_root() const { return outputs_.root(); }
 
 StateProof UtxoStateMachine::prove_outpoint(const Outpoint& target) const { return outputs_.prove(target); }
 
+bool UtxoStateMachine::WitnessCache::contains(const Hash& leaf) const {
+  const std::lock_guard lock(mutex_);
+  return verified_.contains(leaf);
+}
+
+void UtxoStateMachine::WitnessCache::add(const Hash& leaf) {
+  const std::lock_guard lock(mutex_);
+  verified_.add(leaf);
+}
+
 ValidationResult UtxoStateMachine::validate(const Transaction& tx) const {
   // Authorization mode: single-author (one owner for all inputs) or multi-signer
   // (a per-input witness). verify_transaction_signature already checked the
@@ -125,6 +135,8 @@ ValidationResult UtxoStateMachine::validate(const Transaction& tx) const {
 
   std::vector<Witness> witnesses;
   Bytes signing;
+  Hash leaf{};
+  bool signatures_known = false;
   Hash author_addr{};
   if (witness_mode) {
     try {
@@ -135,7 +147,9 @@ ValidationResult UtxoStateMachine::validate(const Transaction& tx) const {
     if (witnesses.size() != b.inputs.size()) {
       return ValidationResult::failure("witness count does not match input count");
     }
-    signing = tx.signing_bytes();
+    leaf = tx_leaf_hash(tx.encode());
+    signatures_known = witnesses_->contains(leaf);
+    if (!signatures_known) signing = tx.signing_bytes();
   } else {
     author_addr = crypto::address_of(view(tx.author));
   }
@@ -160,8 +174,9 @@ ValidationResult UtxoStateMachine::validate(const Transaction& tx) const {
       if (crypto::address_of(view(wt.pubkey)) != utxo->owner) {
         return ValidationResult::failure("witness does not own its input");
       }
-      if (wt.signature.size() != 64 ||
-          !crypto::ed25519_verify(view(signing), view(wt.signature), view(wt.pubkey))) {
+      if (!signatures_known &&
+          (wt.signature.size() != 64 ||
+           !crypto::ed25519_verify(view(signing), view(wt.signature), view(wt.pubkey)))) {
         return ValidationResult::failure("invalid witness signature");
       }
     } else if (utxo->owner != author_addr) {
@@ -172,6 +187,7 @@ ValidationResult UtxoStateMachine::validate(const Transaction& tx) const {
     }
     in_sum += utxo->amount;
   }
+  if (witness_mode && !signatures_known) witnesses_->add(leaf);
 
   codec::u128 out_sum = 0;
   for (const auto& o : b.outputs) {

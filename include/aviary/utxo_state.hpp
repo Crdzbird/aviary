@@ -3,12 +3,14 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
 #include "aviary/codec.hpp"
 #include "aviary/committed_map.hpp"
 #include "aviary/proofs.hpp"
+#include "aviary/signature_cache.hpp"
 #include "aviary/state.hpp"
 
 namespace aviary {
@@ -95,7 +97,21 @@ class UtxoStateMachine : public StateMachine {
     static Bytes preimage(const Outpoint& outpoint, const Output& output);
   };
 
+  /// Transactions whose witness signatures all verified: admission, building
+  /// and validating a block each check them, every time on another copy of the
+  /// state. Copies share it and may be on different threads, hence the lock.
+  class WitnessCache {
+   public:
+    bool contains(const Hash& leaf) const;
+    void add(const Hash& leaf);
+
+   private:
+    mutable std::mutex mutex_;
+    VerifiedSet verified_;
+  };
+
   CommittedMap<Outpoint, Output, Leaf> outputs_;
+  std::shared_ptr<WitnessCache> witnesses_ = std::make_shared<WitnessCache>();
   codec::u128 flat_fee_ = 0;
   std::uint64_t genesis_counter_ = 0;
 };

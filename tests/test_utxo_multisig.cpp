@@ -100,6 +100,32 @@ int main() {
     CHECK(l2.process_block(good).ok);
   }
 
+  std::printf("== a remembered transaction lends its validity to nothing else ==\n");
+  {
+    UtxoStateMachine state;
+    const Outpoint a4 = state.add_genesis_utxo(Output{alice_addr, 600});
+    const Outpoint b4 = state.add_genesis_utxo(Output{bob_addr, 400});
+    const Transaction ok = multisig_spend({a4, b4}, {Output{carol_addr, 1000}}, {alice, bob});
+    CHECK(state.validate(ok).ok);
+    const auto copy = state.clone();
+    CHECK(copy->validate(ok).ok);
+
+    bool rejected = true;
+    for (std::size_t i = 0; i < ok.signature.size(); ++i) {
+      Transaction changed = ok;
+      changed.signature[i] ^= 0x01;
+      rejected = rejected && !copy->validate(changed).ok && !copy->validate(changed).ok;
+    }
+    CHECK(rejected);
+    Transaction redirected = ok;
+    redirected.body = UtxoStateMachine::encode_body({{a4, b4}, {Output{alice_addr, 1000}}});
+    CHECK(!copy->validate(redirected).ok);
+
+    copy->apply(ok);
+    CHECK(!copy->validate(ok).ok);
+    CHECK(state.validate(ok).ok);
+  }
+
   std::printf("== a multi-signer tx can also pay a fee (inputs > outputs) ==\n");
   {
     auto g3 = std::make_unique<UtxoStateMachine>();
