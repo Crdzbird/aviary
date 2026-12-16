@@ -8,6 +8,7 @@ ONLY="${1:-}"
 status=0
 checked=0
 while read -r budget name; do
+  name="${name%$'\r'}"
   [[ -n "$budget" && "$budget" != \#* ]] || continue
   if [[ -n "$ONLY" ]]; then
     [[ "$name" == "$(basename "$ONLY")" ]] || continue

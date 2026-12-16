@@ -30,7 +30,7 @@ scripts refuse one that is not at the pinned commit. For a desktop build,
 ```bash
 export ANDROID_NDK_HOME=...            # the NDK CipherBird pins
 bash scripts/apple/build_engine.sh     # iOS, iOS simulator, macOS
-bash scripts/android/build_so.sh       # arm64-v8a, x86_64
+bash scripts/android/build_so.sh       # arm64-v8a, armeabi-v7a, x86_64
 bash scripts/web/build_wasm.sh         # needs the Emscripten CipherBird pins
 bash scripts/node/stage_prebuild.sh    # npm: macOS, Linux and Windows engines
 ```

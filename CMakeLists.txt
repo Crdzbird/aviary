@@ -36,10 +36,15 @@ option(AVIARY_BUILD_FUZZERS "Build libFuzzer targets" OFF)
 # needed. scripts/build_static_archive.sh merges both into one archive.
 option(AVIARY_STATIC "Build aviary_c as a STATIC archive" OFF)
 
-# Cross-compiles only want the library; skip tests/tools/example.
-option(AVIARY_BUILD_TESTS "Build the test suite + tools" ON)
-
-if(AVIARY_STATIC OR CMAKE_CROSSCOMPILING)
+# Cross builds want the library alone unless they ask for the tests, which then
+# run on a device or an emulator. A static aviary_c has none.
+if(CMAKE_CROSSCOMPILING)
+  set(_aviary_tests_default OFF)
+else()
+  set(_aviary_tests_default ON)
+endif()
+option(AVIARY_BUILD_TESTS "Build the test suite + tools" ${_aviary_tests_default})
+if(AVIARY_STATIC)
   set(AVIARY_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 endif()
 # Distribution builds (tests off) default to link time optimization and dead

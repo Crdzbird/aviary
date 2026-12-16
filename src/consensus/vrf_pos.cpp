@@ -71,11 +71,11 @@ bool VrfPosEngine::meets_threshold(const Bytes& beta, std::uint32_t index) const
   if (power == 0) return false;  // slashed validators are never eligible
 
   // Ticket uniform in [0, total); eligible band = min(oversample x power, total).
-  // (unsigned __int128 avoids overflow; power x oversample can exceed 2^64.)
+  // (u128 avoids overflow; power x oversample can exceed 2^64.)
   std::uint64_t ticket = 0;
   for (int i = 0; i < 8; ++i) ticket = (ticket << 8) | beta[i];
   ticket %= total;
-  const unsigned __int128 band = static_cast<unsigned __int128>(power) * oversample_;
+  const codec::u128 band = static_cast<codec::u128>(power) * oversample_;
   return ticket < (band >= total ? total : static_cast<std::uint64_t>(band));
 }
 

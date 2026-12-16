@@ -39,7 +39,7 @@ case "$TARGET" in
     ;;
   android)
     : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to the NDK in scripts/lib/toolchain_pins.sh of CipherBird}"
-    for abi in ${AVIARY_ANDROID_ABIS:-arm64-v8a x86_64}; do
+    for abi in ${AVIARY_ANDROID_ABIS:-arm64-v8a armeabi-v7a x86_64}; do
       for dep in "${DEPS[@]}"; do bash "$SOURCE/scripts/android/deps/build_$dep.sh" "$abi" >&2; done
       out="$SOURCE/build-android-static/$abi"
       [[ -f "$out/libcipherbird_c.a" ]] && continue

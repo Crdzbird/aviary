@@ -4,7 +4,7 @@ Aviary for Android apps that do not use Flutter, as one AAR. It carries the
 engine and the same Java API as the [JVM binding](../jvm/README.md), compiled
 from the same source files. Nothing else has to be installed.
 
-- Android 7 (API 24) and later
+- Android 7 (API 24) and later, on 64-bit and 32-bit ARM and on x86_64
 - no dependencies other than the Kotlin standard library
 - ready for R8: the rules it needs are inside the AAR
 
