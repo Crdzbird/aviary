@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 #include "aviary/consensus.hpp"
@@ -37,6 +38,23 @@ class RoundDriver {
   struct Output {
     std::vector<wire::Message> broadcasts;   ///< consensus messages to gossip to all peers
     std::vector<TimeoutRequest> timeouts;    ///< timers to arm
+    /// What deliver() made of the message; kAccepted for every other call.
+    enum class Verdict : std::uint8_t {
+      kAccepted,  ///< new and valid for this height: worth relaying and keeping
+      kUnjudged,  ///< for another height: may be relayed, not worth keeping
+      kDropped,   ///< invalid, repeated or beyond the limits: do not relay
+    };
+    Verdict verdict = Verdict::kAccepted;
+  };
+
+  /// Limits on what peers can make this node hold for one height. They are
+  /// local: no honest message reaches them, and they never change which block
+  /// a quorum decides.
+  struct Limits {
+    std::uint32_t rounds_ahead = 1024;        ///< how far past our round a message may be
+    std::size_t blocks = 64;                  ///< proposed blocks held at once
+    std::size_t block_bytes = 64u << 20;      ///< encoded bytes of those blocks
+    std::uint32_t unknown_votes = 16;         ///< votes per validator, round and kind for blocks we do not hold
   };
 
   RoundDriver(std::uint64_t chain_id, ValidatorSet vset, std::uint32_t me,
@@ -61,6 +79,10 @@ class RoundDriver {
   const ValidatorSet& validators() const { return vset_; }
   bool is_validator() const { return me_ != kNotValidator; }
   static constexpr std::uint32_t kNotValidator = 0xFFFFFFFFu;
+
+  void set_limits(Limits limits) { limits_ = limits; }
+  /// How many proposed blocks are held for this height.
+  std::size_t held_blocks() const { return blocks_.size(); }
 
   Output start();
   /// Ingest a peer's consensus message (verifies signatures; drops bad ones).
@@ -93,6 +115,11 @@ class RoundDriver {
   bool applicable(const Hash& block_id);
   bool check_applicable(const Hash& block_id);   // do we hold a block the ledger + consensus rules accept (what we FOLLOW)
   void commit(std::uint32_t round, const Value& value);
+  Output judge(const wire::ConsensusMsg& msg);   // deliver() for a message of this height
+  Output accept_proposal(const wire::ConsensusMsg& msg);
+  Output accept_vote(const wire::ConsensusMsg& msg);
+  bool hold_block(const Hash& id, Block block, std::size_t encoded_size);
+  bool release_one_block();   // drops the oldest received block no one relies on
 
   std::uint64_t chain_id_;
   ValidatorSet vset_;
@@ -108,6 +135,15 @@ class RoundDriver {
   // LastCommit. Absent for the first block after genesis.
   std::optional<CommitCertificate> last_commit_;
   std::map<Hash, Block> blocks_;  // block id -> block (self-produced or from a proposal)
+  struct HeldBlock {
+    Hash id;
+    std::size_t bytes;
+  };
+  std::vector<HeldBlock> received_;   // blocks peers proposed, oldest first
+  std::size_t received_bytes_ = 0;
+  /// Votes counted against Limits::unknown_votes: (round, sender, kind) -> count.
+  std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint8_t>, std::uint32_t> unknown_votes_;
+  Limits limits_;
   /// applicable() per block id for this height: the block, the tip and the
   /// validator set cannot change until a commit, which clears it.
   std::map<Hash, bool> applicable_memo_;

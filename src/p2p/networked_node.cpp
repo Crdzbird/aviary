@@ -30,7 +30,7 @@ NetworkedNode::Outbound NetworkedNode::emit(const consensus::RoundDriver::Output
 
     auto relays = gossip_.originate(payload);  // marks seen -> peers' echoes dedup
     o.relays.insert(o.relays.end(), relays.begin(), relays.end());
-    replay_.push_back(payload);  // catch-up log for links that (re)connect later
+    remember(payload);  // catch-up log for links that (re)connect later
 
     consensus::RoundDriver::Output more = driver_.deliver(wire::as_consensus(m));
     for (auto& mm : more.broadcasts) pending.push_back(std::move(mm));
@@ -81,28 +81,43 @@ NetworkedNode::Outbound NetworkedNode::on_gossip(std::uint32_t from, const Bytes
 
   Outbound o;
   o.relays = gossip_.on_receive(from, payload);  // marks seen; relays to peers != from
-  metrics_.counter("aviary_gossip_relayed_total", "gossip relays sent").inc(o.relays.size());
 
   // Decode and feed the consensus driver; any consensus it emits is gossiped.
+  // Only a message that held up is relayed, so garbage stops at the first node.
   try {
     wire::Message m = wire::Message::decode_all(view(payload));
     if (m.type == wire::MessageType::kConsensus) {
-      replay_.push_back(payload);  // valid consensus payload -> part of the catch-up log
-      Outbound produced = emit(driver_.deliver(wire::as_consensus(m)));
+      using Verdict = consensus::RoundDriver::Output::Verdict;
+      const consensus::RoundDriver::Output result = driver_.deliver(wire::as_consensus(m));
+      if (result.verdict == Verdict::kDropped) o.relays.clear();
+      if (result.verdict == Verdict::kAccepted) remember(payload);
+      Outbound produced = emit(result);
       o.relays.insert(o.relays.end(), produced.relays.begin(), produced.relays.end());
       o.timeouts = std::move(produced.timeouts);
     }
   } catch (...) {
     // Undecodable payload = misbehavior. It already deduped (won't re-flood), and
     // a peer that keeps sending garbage crosses the ban threshold and is cut off.
+    o.relays.clear();
     if (gossip_.penalize(from)) metrics_.counter("aviary_peers_banned_total", "peers banned").inc();
   }
+  metrics_.counter("aviary_gossip_relayed_total", "gossip relays sent").inc(o.relays.size());
   report_progress();
   return o;
 }
 
+void NetworkedNode::remember(const Bytes& payload) {
+  replay_.push_back(payload);
+  replay_bytes_ += payload.size();
+  while (replay_bytes_ > kMaxReplayBytes && replay_.size() > 1) {
+    replay_bytes_ -= replay_.front().size();
+    replay_.erase(replay_.begin());
+  }
+}
+
 NetworkedNode::Outbound NetworkedNode::advance() {
   replay_.clear();
+  replay_bytes_ = 0;
   Outbound o = emit(driver_.advance());
   report_progress();
   return o;

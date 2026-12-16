@@ -44,6 +44,27 @@ std::uint64_t RoundStateMachine::f_plus_1() const {
   return cfg_.validators->total_power() / 3 + 1;
 }
 
+bool RoundStateMachine::has_vote(ConsensusMessage::Kind kind, std::uint32_t round, const Value& value,
+                                 std::uint32_t sender) const {
+  const Votes& votes = kind == ConsensusMessage::Kind::kPrecommit ? precommits_ : prevotes_;
+  auto rit = votes.find(round);
+  if (rit == votes.end()) return false;
+  auto vit = rit->second.find(value);
+  return vit != rit->second.end() && vit->second.count(sender) != 0;
+}
+
+bool RoundStateMachine::relies_on(const Hash& value) const {
+  if (locked_value_ == value || valid_value_ == value || decision_ == value) return true;
+  for (const Votes* votes : {&prevotes_, &precommits_}) {
+    for (const auto& [round, by_value] : *votes) {
+      auto it = by_value.find(Value{value});
+      if (it == by_value.end()) continue;
+      if (it->second.count(cfg_.me) != 0 || power_of(it->second) >= f_plus_1()) return true;
+    }
+  }
+  return false;
+}
+
 void RoundStateMachine::start_round(std::uint32_t round, std::vector<Action>& out) {
   round_ = round;
   step_ = Step::kPropose;

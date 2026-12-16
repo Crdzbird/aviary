@@ -86,8 +86,10 @@ class NetworkedNode {
   /// lost on a dead socket are never re-flooded by gossip (dedup), so without
   /// this a healed partition stays stalled: neither side can reach quorum, and
   /// Tendermint can't even change rounds without 2f+1 crossing the cut. The
-  /// receiver's dedup makes replay idempotent. Bounded: one height's messages.
+  /// receiver's dedup makes replay idempotent. Holds one height's messages, and
+  /// at most kMaxReplayBytes of them: past that the oldest are forgotten.
   const std::vector<Bytes>& replay_log() const { return replay_; }
+  static constexpr std::size_t kMaxReplayBytes = 64u << 20;
   /// Chain events (block_finalized per committed height) as a JSON array,
   /// emptying the buffer.
   std::string drain_events_json() { return log_.drain_json(); }
@@ -104,7 +106,9 @@ class NetworkedNode {
   std::unique_ptr<Ledger> ledger_;
   consensus::RoundDriver driver_;
   GossipOverlay gossip_;
+  void remember(const Bytes& payload);
   std::vector<Bytes> replay_;  // unique consensus payloads this height (catch-up)
+  std::size_t replay_bytes_ = 0;
   void report_progress();
   observe::EventBus bus_;
   observe::MetricsRegistry metrics_;

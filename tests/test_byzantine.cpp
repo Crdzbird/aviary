@@ -186,7 +186,7 @@ int main() {
       if (!node->on_gossip(0, gb).relays.empty()) relayed = true;
     }
     CHECK_MSG(node->peer_banned(0), "a peer that floods garbage past the threshold is banned");
-    CHECK_MSG(relayed, "garbage did flood (bounded) before the ban kicked in");
+    CHECK_MSG(!relayed, "garbage is never relayed, not even before the ban");
     // Once banned, the spammer's traffic is dropped outright - no relay.
     CHECK_MSG(node->on_gossip(0, Bytes(30, 0xDD)).relays.empty(), "a banned peer's traffic is silenced");
   }

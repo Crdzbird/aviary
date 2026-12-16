@@ -147,10 +147,12 @@ ConsensusMsg as_consensus(const Message& m) {
   c.height = r.read_u64();
   c.round = r.read_u32();
   c.sender = r.read_u32();
-  c.has_value = r.read_u8() != 0;
+  const std::uint8_t has_value = r.read_u8();
+  if (has_value > 1) throw codec::CodecError("consensus message: has_value must be 0 or 1");
+  c.has_value = has_value == 1;
   Bytes id = r.read_fixed_bytes(32);
   for (std::size_t i = 0; i < 32; ++i) c.block_id[i] = id[i];
-  c.valid_round = static_cast<std::int64_t>(r.read_u64()) - 1;  // undo the +1 bias
+  c.valid_round = static_cast<std::int64_t>(r.read_u64() - 1);  // undo the +1 bias
   c.signature = r.read_bytes();
   c.block = r.read_bytes();
   r.assert_fully_consumed();
