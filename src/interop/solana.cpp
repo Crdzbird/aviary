@@ -6,11 +6,11 @@
 #include "aviary/codec.hpp"
 #include "aviary/interop/encoding.hpp"
 #include "aviary/interop/json.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::interop::solana {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 void append(Bytes& out, const Pubkey& k) { out.insert(out.end(), k.begin(), k.end()); }
 
 Pubkey to_pubkey(const Bytes& b) {

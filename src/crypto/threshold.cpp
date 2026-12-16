@@ -7,12 +7,11 @@
 
 #include "aviary/secret.hpp"
 #include "cipherbird_call.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::custody {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 namespace engine = crypto::engine;
 
 Bytes copy_buf(const CryptoBuffer& b) { return Bytes(b.data, b.data + b.len); }

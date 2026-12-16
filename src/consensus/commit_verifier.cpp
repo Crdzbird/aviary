@@ -5,13 +5,9 @@
 #include <vector>
 
 #include "aviary/crypto.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::consensus {
-
-namespace {
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-}  // namespace
 
 CommitError CommitVerifier::verify(const ValidatorSet& validators, const CommitCertificate& certificate) {
   const Hash id = key(validators, certificate);

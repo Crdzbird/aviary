@@ -1,13 +1,12 @@
 #include <algorithm>
 #include "aviary/interop/evm.hpp"
+#include "../core/bytes.hpp"
 
 #include <stdexcept>
 
 namespace aviary::interop::evm {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 // Strip leading zero bytes (RLP integer canonical form).
 Bytes strip_leading_zeros(const Bytes& b) {
   std::size_t i = 0;

@@ -16,13 +16,11 @@
 #include "aviary/pow_engine.hpp"
 #include "aviary/subchain_relay.hpp"
 #include "aviary/vrf_pos.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::node {
 
 namespace {
-codec::ByteView bv(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView hv(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-Hash to_hash(const Bytes& b) { Hash h{}; for (std::size_t i = 0; i < 32 && i < b.size(); ++i) h[i] = b[i]; return h; }
 constexpr unsigned kMaxDepth = 8;
 }  // namespace
 
@@ -32,22 +30,22 @@ Bytes ChainTreeSpec::Node::encode() const {
   codec::CodecWriter w;
   w.write_u64(chain_id);
   Bytes bp = blueprint.encode();
-  w.write_bytes(bv(bp));
+  w.write_bytes(view(bp));
   w.write_u16(assurance_level);
   w.write_list(accounts, [](codec::CodecWriter& w, const GenesisAccount& a) {
-    w.write_fixed_bytes(hv(a.address), 32);
+    w.write_fixed_bytes(view(a.address), 32);
     w.write_u128(a.balance);
   });
   w.write_list(validators, [](codec::CodecWriter& w, const Validator& v) {
-    w.write_bytes(bv(v.bls_public));
-    w.write_bytes(bv(v.bls_secret));
+    w.write_bytes(view(v.bls_public));
+    w.write_bytes(view(v.bls_secret));
     w.write_u64(v.power);
   });
   w.write_u16(max_anchors_per_block);
   w.write_u16(max_headers_per_anchor);
   w.write_list(children, [](codec::CodecWriter& w, const Node& c) {
     Bytes e = c.encode();
-    w.write_bytes(bv(e));
+    w.write_bytes(view(e));
   });
   return w.take();
 }
@@ -57,7 +55,7 @@ ChainTreeSpec::Node ChainTreeSpec::Node::decode(codec::CodecReader& r, unsigned 
   Node n;
   n.chain_id = r.read_u64();
   Bytes bp = r.read_bytes();
-  n.blueprint = ChainBlueprint::decode_all(bv(bp));
+  n.blueprint = ChainBlueprint::decode_all(view(bp));
   n.assurance_level = r.read_u16();
   n.accounts = r.read_list<GenesisAccount>([](codec::CodecReader& r) {
     GenesisAccount a;
@@ -76,7 +74,7 @@ ChainTreeSpec::Node ChainTreeSpec::Node::decode(codec::CodecReader& r, unsigned 
   n.max_headers_per_anchor = r.read_u16();
   n.children = r.read_list<Node>([depth](codec::CodecReader& r) {
     Bytes e = r.read_bytes();
-    codec::CodecReader cr(bv(e));
+    codec::CodecReader cr(view(e));
     Node c = Node::decode(cr, depth + 1);
     cr.assert_fully_consumed();
     return c;
@@ -229,7 +227,7 @@ Bytes ChainTree::snapshot() const {
     const bool bft = dynamic_cast<const consensus::BftEngine*>(n.chain.engine.get()) != nullptr;
     const Bytes chain = snapshot_chain(n.genesis.hash(), n.chain, bft ? &n.archive : nullptr);
     ww.write_u64(id);
-    ww.write_bytes(bv(chain));
+    ww.write_bytes(view(chain));
   });
   return w.take();
 }
@@ -246,7 +244,7 @@ std::unique_ptr<ChainTree> ChainTree::restore(const ChainTreeSpec& spec, crypto:
     const Bytes chain = r.read_bytes();
     Built& n = t->mut(id);
     const LocalKey local = local_key(n.validators);
-    RestoredChain restored = restore_chain(n.genesis, local.me, local.key, bv(chain));
+    RestoredChain restored = restore_chain(n.genesis, local.me, local.key, view(chain));
     const bool bft = dynamic_cast<const consensus::BftEngine*>(restored.chain.engine.get()) != nullptr;
     if (bft != restored.archive.has_value())
       throw std::invalid_argument("chain tree snapshot: archive presence does not match the engine");
@@ -318,9 +316,9 @@ Block ChainTree::produce(std::uint64_t chain_id, std::uint64_t timestamp) {
     if (BlockError e = bft->finalize(b, *cert); !e.ok) throw std::runtime_error("chain tree: finalize refused: " + e.error);
     if (!n.archive.put(b, *cert)) throw std::runtime_error("chain tree: archive refused the block");
   } else if (auto* pos = dynamic_cast<consensus::PosEngine*>(&eng)) {
-    if (BlockError e = eng.submit(b, bv(pos->seal(b))); !e.ok) throw std::runtime_error("chain tree: submit refused: " + e.error);
+    if (BlockError e = eng.submit(b, view(pos->seal(b))); !e.ok) throw std::runtime_error("chain tree: submit refused: " + e.error);
   } else if (auto* vrf = dynamic_cast<consensus::VrfPosEngine*>(&eng)) {
-    if (BlockError e = eng.submit(b, bv(vrf->seal(b))); !e.ok) throw std::runtime_error("chain tree: submit refused: " + e.error);
+    if (BlockError e = eng.submit(b, view(vrf->seal(b))); !e.ok) throw std::runtime_error("chain tree: submit refused: " + e.error);
   } else if (auto* pow = dynamic_cast<consensus::PowEngine*>(&eng)) {
     if (!pow->mine(b)) throw std::runtime_error("chain tree: no proof-of-work solution within the bound");
     if (BlockError e = eng.submit(b, {}); !e.ok) throw std::runtime_error("chain tree: submit refused: " + e.error);

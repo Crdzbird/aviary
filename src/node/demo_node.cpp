@@ -6,14 +6,9 @@
 #include <stdexcept>
 
 #include "aviary/observability/events.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::node {
-
-namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-
-}  // namespace
 
 DemoNode::DemoNode(std::uint64_t chain_id) : chain_id_(chain_id) {
   // Deterministic validator identity for the demo (one local validator).

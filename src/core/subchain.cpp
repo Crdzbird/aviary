@@ -4,6 +4,7 @@
 #include "aviary/codec.hpp"
 #include "aviary/genesis.hpp"
 #include "aviary/light_client.hpp"
+#include "bytes.hpp"
 
 #include <stdexcept>
 
@@ -12,11 +13,6 @@ namespace aviary {
 namespace {
 codec::ByteView bview(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 codec::ByteView hview(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < 32 && i < b.size(); ++i) h[i] = b[i];
-  return h;
-}
 }  // namespace
 
 // -- ChildRegistration --------------------------------------------------------

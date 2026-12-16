@@ -4,12 +4,11 @@
 #include <stdexcept>
 
 #include "aviary/codec.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::p2p {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 // Domain-separated directional keys derived from the KEM shared secret.
 constexpr const char* kCtxI2R = "aviary-p2p-i2r-v1";
 constexpr const char* kCtxR2I = "aviary-p2p-r2i-v1";

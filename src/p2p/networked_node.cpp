@@ -5,12 +5,9 @@
 #include <deque>
 
 #include "aviary/wire.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::p2p {
-
-namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-}  // namespace
 
 NetworkedNode::Outbound NetworkedNode::emit(const consensus::RoundDriver::Output& out) {
   Outbound o;

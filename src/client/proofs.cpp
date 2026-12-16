@@ -1,17 +1,9 @@
 #include "aviary/proofs.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < 32; ++i) h[i] = b[i];
-  return h;
-}
-
 void encode_merkle_proof(codec::CodecWriter& w, const merkle::Proof& p) {
   w.write_u32(p.index);
   w.write_list(p.siblings, [](codec::CodecWriter& w, const Hash& s) {

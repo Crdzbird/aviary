@@ -1,6 +1,7 @@
 #include <optional>
 #include <set>
 #include "aviary/interop/bridge.hpp"
+#include "../core/bytes.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -8,14 +9,6 @@
 namespace aviary::interop::bridge {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < 32; ++i) h[i] = b[i];
-  return h;
-}
-
 constexpr std::uint8_t kPacketDomain = 0xB0;
 constexpr std::uint8_t kAttestDomain = 0xB1;
 }  // namespace

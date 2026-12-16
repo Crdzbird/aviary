@@ -1,11 +1,10 @@
 #include <map>
 #include "aviary/peer_book.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::p2p {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 // The unsigned fields, canonically encoded - the byte string the owner signs
 // (via the domain-tagged hash) and the prefix of the wire form.
 void encode_unsigned(codec::CodecWriter& w, const PeerRecord& r) {

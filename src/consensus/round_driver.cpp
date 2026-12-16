@@ -1,13 +1,10 @@
 #include <optional>
 #include "aviary/round_driver.hpp"
+#include "../core/bytes.hpp"
 
 #include <utility>
 
 namespace aviary::consensus {
-
-namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-}  // namespace
 
 RoundStateMachine::Config RoundDriver::make_config() {
   RoundStateMachine::Config cfg;

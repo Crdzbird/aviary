@@ -7,6 +7,7 @@
 #include "aviary/codec.hpp"
 #include "aviary/genesis.hpp"
 #include "aviary/light_client.hpp"
+#include "bytes.hpp"
 
 namespace aviary {
 
@@ -17,11 +18,6 @@ constexpr std::uint32_t kMaxCount = 0xFFFFFFFFu;
 
 codec::ByteView bview(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 codec::ByteView hview(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < h.size() && i < b.size(); ++i) h[i] = b[i];
-  return h;
-}
 
 void write_registrar(codec::CodecWriter& w, const Registrar& r) {
   w.write_u8(r.sig_algo);

@@ -6,21 +6,9 @@
 #include <vector>
 
 #include "aviary/crypto.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary {
-
-namespace {
-
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  std::copy_n(b.begin(), h.size(), h.begin());
-  return h;
-}
-
-}  // namespace
 
 const RecordStateMachine::Record* RecordStateMachine::record(const Hash& key) const {
   const Content* found = slots_.find(Slot{Kind::kRecord, key});

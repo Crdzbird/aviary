@@ -1,14 +1,13 @@
 #include <map>
 #include <optional>
 #include "aviary/block_store.hpp"
+#include "bytes.hpp"
 
 #include <stdexcept>
 
 namespace aviary {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 // Add a stored block's hash + tx indexes. Shared by put() and load().
 void index(std::map<Hash, std::uint64_t>& hashes,
            std::map<Hash, BlockStore::TxLocation>& txs, std::uint64_t height,

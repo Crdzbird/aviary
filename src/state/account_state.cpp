@@ -1,4 +1,5 @@
 #include "aviary/account_state.hpp"
+#include "../core/bytes.hpp"
 
 #include <memory>
 #include <string>
@@ -6,15 +7,6 @@
 namespace aviary {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < 32; ++i) h[i] = b[i];
-  return h;
-}
-
 constexpr codec::u128 kU128Max = ~static_cast<codec::u128>(0);
 
 }  // namespace

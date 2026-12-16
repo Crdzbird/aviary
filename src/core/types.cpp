@@ -1,22 +1,11 @@
 #include "aviary/types.hpp"
 
 #include "aviary/merkle.hpp"
+#include "bytes.hpp"
 
 #include <stdexcept>
 
 namespace aviary {
-
-namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  // Reader guarantees b.size() == 32 via read_fixed_bytes(32).
-  for (std::size_t i = 0; i < 32; ++i) h[i] = b[i];
-  return h;
-}
-}  // namespace
 
 // -- Transaction --------------------------------------------------------------
 

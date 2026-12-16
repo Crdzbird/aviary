@@ -4,12 +4,11 @@
 
 #include "aviary/crypto.hpp"
 #include "aviary/interop/encoding.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::interop::bitcoin {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 // -- Bech32 (BIP173) ----------------------------------------------------------
 const char* kBech32Charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 

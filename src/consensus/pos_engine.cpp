@@ -1,4 +1,5 @@
 #include "aviary/pos_engine.hpp"
+#include "../core/bytes.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -6,7 +7,6 @@
 namespace aviary::consensus {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 codec::ByteView hview(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
 
 // Domain byte for a PoS proposal signature - distinct from BFT precommit votes
