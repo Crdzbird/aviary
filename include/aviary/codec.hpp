@@ -45,6 +45,10 @@ class CodecError : public std::runtime_error {
 /// Deterministic canonical encoder.
 class CodecWriter {
  public:
+  CodecWriter() = default;
+  /// Starts with room for [capacity] bytes, for an encoding of known size.
+  explicit CodecWriter(std::size_t capacity) { out_.reserve(capacity); }
+
   void write_u8(std::uint8_t v) { out_.push_back(v); }
   void write_bool(bool v) { out_.push_back(v ? 1 : 0); }
   void write_u16(std::uint16_t v);

@@ -1,11 +1,7 @@
-#include <map>
-#include <memory>
 #include "aviary/account_state.hpp"
 
-#include <algorithm>
-#include <vector>
-
-#include "aviary/merkle.hpp"
+#include <memory>
+#include <string>
 
 namespace aviary {
 
@@ -21,29 +17,17 @@ Hash to_hash(const Bytes& b) {
 
 constexpr codec::u128 kU128Max = ~static_cast<codec::u128>(0);
 
-// Seal the overlay into a fresh baseline when it grows past this fraction of the
-// committed state (1/kSealDivisor), amortising the O(N) rebuild over many
-// blocks. Below the threshold, state_root() stays on the O(K-log N) incremental
-// path. Also a small absolute floor so tiny states just rebuild.
-constexpr std::size_t kSealDivisor = 8;
-constexpr std::size_t kSealFloor = 64;
-
-// Canonical leaf preimage for an account: addr(32) || balance(u128) || nonce(u64).
-Bytes account_leaf_preimage(const Hash& addr, const AccountStateMachine::Account& acc) {
-  codec::CodecWriter w;
-  w.write_fixed_bytes(view(addr), 32);
-  w.write_u128(acc.balance);
-  w.write_u64(acc.nonce);
-  return w.take();
-}
-
-Hash leaf_hash(const Hash& addr, const AccountStateMachine::Account& acc) {
-  return crypto::hash_tagged(crypto::Domain::kLeaf, account_leaf_preimage(addr, acc));
-}
 }  // namespace
 
-AccountStateMachine::AccountStateMachine(codec::u128 flat_fee)
-    : base_(std::make_shared<Snapshot>()), flat_fee_(flat_fee) {}
+AccountStateMachine::AccountStateMachine(codec::u128 flat_fee) : flat_fee_(flat_fee) {}
+
+Bytes AccountStateMachine::Leaf::preimage(const Hash& address, const Account& account) {
+  codec::CodecWriter w(56);
+  w.write_fixed_bytes(view(address), 32);
+  w.write_u128(account.balance);
+  w.write_u64(account.nonce);
+  return w.take();
+}
 
 AccountStateMachine::Transfer AccountStateMachine::decode_transfer(const Bytes& body) {
   codec::CodecReader r(view(body));
@@ -63,96 +47,20 @@ Bytes AccountStateMachine::encode_transfer(const Transfer& t) {
   return w.take();
 }
 
-const AccountStateMachine::Account* AccountStateMachine::lookup(const Hash& address) const {
-  if (auto it = overlay_.find(address); it != overlay_.end()) return &it->second;
-  if (auto it = base_->accounts.find(address); it != base_->accounts.end()) return &it->second;
-  return nullptr;
-}
-
-void AccountStateMachine::put(const Hash& address, const Account& acc) {
-  overlay_[address] = acc;
-}
-
-std::map<Hash, AccountStateMachine::Account> AccountStateMachine::merged() const {
-  std::map<Hash, Account> out = base_->accounts;
-  for (const auto& [addr, acc] : overlay_) out[addr] = acc;
-  return out;
-}
-
-void AccountStateMachine::seal() const {
-  if (overlay_.empty()) return;
-  auto snap = std::make_shared<Snapshot>();
-  snap->accounts = base_->accounts;
-  for (const auto& [addr, acc] : overlay_) snap->accounts[addr] = acc;
-
-  snap->sorted_addrs.reserve(snap->accounts.size());
-  std::vector<Hash> leaves;
-  leaves.reserve(snap->accounts.size());
-  for (const auto& [addr, acc] : snap->accounts) {  // map iterates address-sorted
-    snap->sorted_addrs.push_back(addr);
-    leaves.push_back(leaf_hash(addr, acc));
-  }
-  snap->tree.reset(std::move(leaves));
-
-  base_ = std::move(snap);
-  overlay_.clear();
-}
-
 void AccountStateMachine::credit_genesis(const Hash& address, codec::u128 amount) {
   Account acc = account(address);
   acc.balance += amount;
-  put(address, acc);
+  accounts_.put(address, acc);
 }
 
 AccountStateMachine::Account AccountStateMachine::account(const Hash& address) const {
-  const Account* a = lookup(address);
-  return a ? *a : Account{};
+  const Account* found = accounts_.find(address);
+  return found ? *found : Account{};
 }
 
-Hash AccountStateMachine::state_root() const {
-  if (overlay_.empty()) return base_->tree.root();
+Hash AccountStateMachine::state_root() const { return accounts_.root(); }
 
-  // Any brand-new account shifts leaf positions, so the incremental path (which
-  // only rewrites existing positions) does not apply - rebuild. Likewise once
-  // the overlay is a big fraction of the state, rebuilding amortises better than
-  // repeatedly walking a large change set.
-  bool has_inserts = false;
-  for (const auto& [addr, acc] : overlay_) {
-    if (!base_->accounts.count(addr)) {
-      has_inserts = true;
-      break;
-    }
-  }
-  const std::size_t base_leaves = base_->sorted_addrs.size();
-  const std::size_t seal_threshold = std::max(kSealFloor, base_leaves / kSealDivisor);
-  if (has_inserts || overlay_.size() > seal_threshold) {
-    seal();
-    return base_->tree.root();
-  }
-
-  // Updates-only, small overlay: recompute just the changed leaves' root-paths
-  // against the cached committed tree - O(K-log N), no rebuild, no mutation.
-  std::map<std::size_t, Hash> changes;
-  for (const auto& [addr, acc] : overlay_) {
-    auto it = std::lower_bound(base_->sorted_addrs.begin(), base_->sorted_addrs.end(), addr);
-    const std::size_t idx = static_cast<std::size_t>(it - base_->sorted_addrs.begin());
-    changes[idx] = leaf_hash(addr, acc);
-  }
-  return base_->tree.root_with_updates(changes);
-}
-
-StateProof AccountStateMachine::prove_account(const Hash& address) const {
-  seal();
-  StateProof proof;
-  proof.leaf_count = static_cast<std::uint32_t>(base_->sorted_addrs.size());
-  auto it = base_->accounts.find(address);
-  proof.present = it != base_->accounts.end();
-  if (!proof.present) return proof;
-  proof.leaf_preimage = account_leaf_preimage(address, it->second);
-  const auto pos = std::lower_bound(base_->sorted_addrs.begin(), base_->sorted_addrs.end(), address);
-  proof.proof = base_->tree.proof(static_cast<std::uint32_t>(pos - base_->sorted_addrs.begin()));
-  return proof;
-}
+StateProof AccountStateMachine::prove_account(const Hash& address) const { return accounts_.prove(address); }
 
 AccountStateMachine::AccountLeaf AccountStateMachine::decode_account_leaf(
     const Bytes& preimage) {
@@ -222,12 +130,11 @@ void AccountStateMachine::apply(const Transaction& tx) {
   Account s = account(sender);
   s.balance -= t.amount + flat_fee_ + tx.declared_fee();  // fees burned, not credited
   s.nonce += 1;
-  put(sender, s);
-  // Read the recipient AFTER writing the sender so a self-transfer nets to -fee
-  // (overlay reflects the just-debited balance).
+  accounts_.put(sender, s);
+  // Read the recipient AFTER writing the sender so a self-transfer nets to -fee.
   Account r = account(t.recipient);
   r.balance += t.amount;
-  put(t.recipient, r);
+  accounts_.put(t.recipient, r);
 }
 
 codec::u128 AccountStateMachine::tx_fee(const Transaction& tx) const {
@@ -237,21 +144,18 @@ codec::u128 AccountStateMachine::tx_fee(const Transaction& tx) const {
 }
 
 std::unique_ptr<StateMachine> AccountStateMachine::clone() const {
-  auto c = std::make_unique<AccountStateMachine>(flat_fee_);
-  c->base_ = base_;        // share the immutable committed snapshot (O(1))
-  c->overlay_ = overlay_;  // copy only the uncommitted changes
-  return c;
+  return std::make_unique<AccountStateMachine>(*this);
 }
 
 Bytes AccountStateMachine::serialize() const {
-  seal();  // materialise the overlay so base_ holds the full committed state
-  codec::CodecWriter w;
+  const auto& accounts = accounts_.entries();
+  codec::CodecWriter w(20 + accounts.size() * 56);
   w.write_u128(flat_fee_);
-  w.write_u32(static_cast<std::uint32_t>(base_->accounts.size()));
-  for (const auto& [addr, acc] : base_->accounts) {  // map -> address-sorted, canonical
-    w.write_fixed_bytes(view(addr), 32);
-    w.write_u128(acc.balance);
-    w.write_u64(acc.nonce);
+  w.write_u32(static_cast<std::uint32_t>(accounts.size()));
+  for (const auto& [address, account] : accounts) {
+    w.write_fixed_bytes(view(address), 32);
+    w.write_u128(account.balance);
+    w.write_u64(account.nonce);
   }
   return w.take();
 }
@@ -266,10 +170,9 @@ std::unique_ptr<AccountStateMachine> AccountStateMachine::deserialize(codec::Byt
     Account acc;
     acc.balance = r.read_u128();
     acc.nonce = r.read_u64();
-    sm->overlay_[addr] = acc;
+    sm->accounts_.put(addr, acc);
   }
   r.assert_fully_consumed();
-  sm->seal();  // commit into the base snapshot
   return sm;
 }
 

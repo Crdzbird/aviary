@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "aviary/crypto.hpp"
@@ -55,8 +56,20 @@ std::optional<Hash> root_from_proof(const Hash& leaf, const Proof& proof, std::u
 /// account changes without rehashing the whole tree.
 class MerkleIndex {
  public:
+  /// New leaf hashes by position, in ascending order of position.
+  using Updates = std::vector<std::pair<std::size_t, Hash>>;
+
   /// Rebuild the cache from an ordered leaf-hash array. O(N).
   void reset(std::vector<Hash> leaves);
+
+  /// The tree over [leaves], taking from [base] every node that is unchanged:
+  /// the leaves below [stable] are those of [base] except at the ascending
+  /// positions [rewritten], and those from [stable] on are new or moved.
+  static MerkleIndex derive(const MerkleIndex& base, std::vector<Hash> leaves,
+                            const std::vector<std::size_t>& rewritten, std::size_t stable);
+
+  /// Append the leaves in [begin, end) to [out].
+  void append_leaves(std::size_t begin, std::size_t end, std::vector<Hash>& out) const;
 
   std::size_t leaf_count() const { return levels_.empty() ? 0 : levels_.front().size(); }
 
@@ -66,6 +79,7 @@ class MerkleIndex {
   /// Root that WOULD result if leaf[i] became changes[i], for each i. Positions
   /// must be existing leaves (no resize). Pure - does not touch the cache.
   Hash root_with_updates(const std::map<std::size_t, Hash>& changes) const;
+  Hash root_with_updates(const Updates& changes) const;
 
   /// Inclusion proof for leaf [index], read from the cached levels in
   /// O(log N). Byte-identical to `make_proof(leaves, index)`. Throws

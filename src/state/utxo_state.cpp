@@ -1,11 +1,9 @@
-#include <map>
-#include <memory>
 #include "aviary/utxo_state.hpp"
 
+#include <memory>
 #include <set>
+#include <string>
 #include <vector>
-
-#include "aviary/merkle.hpp"
 
 namespace aviary {
 
@@ -80,117 +78,31 @@ std::vector<UtxoStateMachine::Witness> UtxoStateMachine::decode_witnesses(const 
   return ws;
 }
 
-namespace {
-Bytes utxo_leaf_preimage(const UtxoStateMachine::Outpoint& op,
-                         const UtxoStateMachine::Output& out) {
-  codec::CodecWriter w;
-  encode_outpoint(w, op);
-  encode_output(w, out);
+UtxoStateMachine::UtxoStateMachine(codec::u128 flat_fee) : flat_fee_(flat_fee) {}
+
+Bytes UtxoStateMachine::Leaf::preimage(const Outpoint& outpoint, const Output& output) {
+  codec::CodecWriter w(84);
+  encode_outpoint(w, outpoint);
+  encode_output(w, output);
   return w.take();
-}
-}  // namespace
-
-UtxoStateMachine::UtxoStateMachine(codec::u128 flat_fee)
-    : base_(std::make_shared<Snapshot>()), flat_fee_(flat_fee) {}
-
-const UtxoStateMachine::Output* UtxoStateMachine::lookup(const Outpoint& op) const {
-  if (auto it = overlay_.find(op); it != overlay_.end()) {
-    return it->second ? &*it->second : nullptr;  // nullopt = spent (tombstone)
-  }
-  if (auto it = base_->utxos.find(op); it != base_->utxos.end()) return &it->second;
-  return nullptr;
-}
-
-std::map<UtxoStateMachine::Outpoint, UtxoStateMachine::Output> UtxoStateMachine::merged() const {
-  std::map<Outpoint, Output> out = base_->utxos;
-  for (const auto& [op, v] : overlay_) {
-    if (v) {
-      out[op] = *v;
-    } else {
-      out.erase(op);
-    }
-  }
-  return out;
-}
-
-void UtxoStateMachine::seal() const {
-  if (overlay_.empty()) return;
-  auto snap = std::make_shared<Snapshot>();
-  snap->utxos = base_->utxos;
-  for (const auto& [op, v] : overlay_) {
-    if (v) {
-      snap->utxos[op] = *v;
-    } else {
-      snap->utxos.erase(op);
-    }
-  }
-  snap->sorted_ops.reserve(snap->utxos.size());
-  std::vector<Hash> leaves;
-  leaves.reserve(snap->utxos.size());
-  for (const auto& [op, out] : snap->utxos) {  // map iterates outpoint-sorted
-    snap->sorted_ops.push_back(op);
-    leaves.push_back(crypto::hash_tagged(crypto::Domain::kLeaf, utxo_leaf_preimage(op, out)));
-  }
-  snap->tree.reset(std::move(leaves));
-  base_ = std::move(snap);
-  overlay_.clear();
 }
 
 UtxoStateMachine::Outpoint UtxoStateMachine::add_genesis_utxo(const Output& output) {
   Outpoint op;
   op.txid = crypto::zero_hash();
   op.index = static_cast<std::uint32_t>(genesis_counter_++);
-  overlay_[op] = output;
+  outputs_.put(op, output);
   return op;
 }
 
 UtxoStateMachine::Output UtxoStateMachine::get(const Outpoint& op) const {
-  const Output* o = lookup(op);
+  const Output* o = outputs_.find(op);
   return o ? *o : Output{};
 }
 
-std::size_t UtxoStateMachine::utxo_count() const {
-  // base minus the overlay's tombstones plus its fresh outpoints.
-  std::size_t n = base_->utxos.size();
-  for (const auto& [op, v] : overlay_) {
-    const bool in_base = base_->utxos.count(op) != 0;
-    if (v && !in_base) ++n;       // newly created
-    else if (!v && in_base) --n;  // spent a committed one
-  }
-  return n;
-}
+Hash UtxoStateMachine::state_root() const { return outputs_.root(); }
 
-Hash UtxoStateMachine::state_root() const {
-  // UTXO blocks add/remove outpoints (structural), so the incremental-update
-  // path never applies - materialise once when there are pending changes.
-  if (overlay_.empty()) return base_->tree.root();
-  seal();
-  return base_->tree.root();
-}
-
-StateProof UtxoStateMachine::prove_outpoint(const Outpoint& target) const {
-  const std::map<Outpoint, Output> utxos = merged();
-  std::vector<Hash> leaves;
-  leaves.reserve(utxos.size());
-  StateProof proof;
-  bool found = false;
-  std::uint32_t found_index = 0;
-  std::uint32_t i = 0;
-  for (const auto& [op, out] : utxos) {
-    Bytes preimage = utxo_leaf_preimage(op, out);
-    leaves.push_back(crypto::hash_tagged(crypto::Domain::kLeaf, preimage));
-    if (op == target) {
-      found = true;
-      found_index = i;
-      proof.leaf_preimage = std::move(preimage);
-    }
-    ++i;
-  }
-  proof.leaf_count = static_cast<std::uint32_t>(leaves.size());
-  proof.present = found;
-  if (found) proof.proof = merkle::make_proof(leaves, found_index);
-  return proof;
-}
+StateProof UtxoStateMachine::prove_outpoint(const Outpoint& target) const { return outputs_.prove(target); }
 
 ValidationResult UtxoStateMachine::validate(const Transaction& tx) const {
   // Authorization mode: single-author (one owner for all inputs) or multi-signer
@@ -236,7 +148,7 @@ ValidationResult UtxoStateMachine::validate(const Transaction& tx) const {
     if (!seen.insert(op).second) {
       return ValidationResult::failure("duplicate input (double-spend within tx)");
     }
-    const Output* utxo = lookup(op);
+    const Output* utxo = outputs_.find(op);
     if (utxo == nullptr) {
       return ValidationResult::failure("input not found / already spent");
     }
@@ -285,11 +197,11 @@ void UtxoStateMachine::apply(const Transaction& tx) {
   // Precondition: validate(tx).ok. The fee (inputs - outputs) is burned simply
   // by not creating an output for it.
   const Body b = decode_body(tx.body);
-  for (const auto& op : b.inputs) overlay_[op] = std::nullopt;  // tombstone: spent
+  for (const auto& op : b.inputs) outputs_.erase(op);
 
   const Hash txid = tx.txid();
   for (std::uint32_t i = 0; i < b.outputs.size(); ++i) {
-    overlay_[Outpoint{txid, i}] = b.outputs[i];
+    outputs_.put(Outpoint{txid, i}, b.outputs[i]);
   }
 }
 
@@ -303,29 +215,25 @@ codec::u128 UtxoStateMachine::tx_fee(const Transaction& tx) const {
   }
   codec::u128 in_sum = 0, out_sum = 0;
   for (const auto& op : b.inputs) {
-    if (const Output* u = lookup(op)) in_sum += u->amount;
+    if (const Output* u = outputs_.find(op)) in_sum += u->amount;
   }
   for (const auto& o : b.outputs) out_sum += o.amount;
   return in_sum >= out_sum ? in_sum - out_sum : 0;
 }
 
 std::unique_ptr<StateMachine> UtxoStateMachine::clone() const {
-  auto c = std::make_unique<UtxoStateMachine>(flat_fee_);
-  c->base_ = base_;        // share the immutable committed snapshot (O(1))
-  c->overlay_ = overlay_;  // copy only the uncommitted changes
-  c->genesis_counter_ = genesis_counter_;
-  return c;
+  return std::make_unique<UtxoStateMachine>(*this);
 }
 
 Bytes UtxoStateMachine::serialize() const {
-  seal();  // materialise the overlay so base_ holds the full committed UTXO set
-  codec::CodecWriter w;
+  const auto& outputs = outputs_.entries();
+  codec::CodecWriter w(28 + outputs.size() * 84);
   w.write_u128(flat_fee_);
   w.write_u64(genesis_counter_);
-  w.write_u32(static_cast<std::uint32_t>(base_->utxos.size()));
-  for (const auto& [op, out] : base_->utxos) {  // map -> outpoint-sorted, canonical
-    encode_outpoint(w, op);
-    encode_output(w, out);
+  w.write_u32(static_cast<std::uint32_t>(outputs.size()));
+  for (const auto& [outpoint, output] : outputs) {
+    encode_outpoint(w, outpoint);
+    encode_output(w, output);
   }
   return w.take();
 }
@@ -338,10 +246,9 @@ std::unique_ptr<UtxoStateMachine> UtxoStateMachine::deserialize(codec::ByteView 
   const std::uint32_t n = r.read_u32();
   for (std::uint32_t i = 0; i < n; ++i) {
     Outpoint op = decode_outpoint(r);
-    sm->overlay_[op] = decode_output(r);
+    sm->outputs_.put(op, decode_output(r));
   }
   r.assert_fully_consumed();
-  sm->seal();
   return sm;
 }
 
