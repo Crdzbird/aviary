@@ -10,7 +10,7 @@ jobs:
     name: Repository rules
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Every tracked text file is plain ASCII: no em dashes, arrows, box
       # drawing, check marks or other symbols in code, docs or scripts.
       - name: Plain ASCII in tracked text
