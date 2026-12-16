@@ -56,4 +56,4 @@ em++ $FLAGS "$BUILD/aviary_web.o" "$BUILD/libaviary_c.a" "$BUILD/libaviary_core.
   -sENVIRONMENT=web,worker -sASSERTIONS=0 \
   -o "$OUT/aviary.mjs"
 REVISION="$(sed -n 's/^revision //p' "$BUILD/cipherbird_revision.txt")"
-echo "ok: $OUT/aviary.wasm bundles CipherBird $REVISION ($(du -h "$OUT/aviary.wasm" | cut -f1), ${#EXPORTS[@]} exports)"
+echo "ok: $OUT/aviary.wasm bundles CipherBird $REVISION ($(wc -c <"$OUT/aviary.wasm" | tr -d " ") bytes, ${#EXPORTS[@]} exports)"
