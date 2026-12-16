@@ -25,6 +25,7 @@
   and `engine_mirror` choose the path or a mirror.
 - The Linux engines need glibc 2.35 or newer (built on Ubuntu 22.04, with
   libstdc++ linked in).
+- Needs `code_assets` 2.2, `crypto` 3.0.8 and `ffi` 2.2.
 
 ## 1.1.1
 
