@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 
@@ -10,10 +11,12 @@
 /// Erasing secrets from memory once they are no longer needed.
 namespace aviary {
 
-/// Overwrites [size] bytes at [data] with zeros in a way the optimizer keeps.
+/// Overwrites [size] bytes at [data] with zeros. The empty assembly statement
+/// claims to read them, so the optimizer keeps the write.
 inline void wipe_memory(void* data, std::size_t size) {
-  volatile std::uint8_t* p = static_cast<volatile std::uint8_t*>(data);
-  for (std::size_t i = 0; i < size; ++i) p[i] = 0;
+  if (size == 0) return;
+  std::memset(data, 0, size);
+  __asm__ __volatile__("" : : "r"(data) : "memory");
 }
 
 /// Wipes the bytes it was given when the scope ends, also on an exception.
