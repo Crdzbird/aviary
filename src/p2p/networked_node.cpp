@@ -55,6 +55,7 @@ void NetworkedNode::report_progress() {
 
 std::string NetworkedNode::metrics_text() {
   metrics_.gauge("aviary_chain_height", "current finalized height").set(static_cast<std::int64_t>(ledger_->tip().height));
+  log_.report(metrics_);
   return metrics_.prometheus_text();
 }
 

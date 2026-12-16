@@ -241,6 +241,7 @@ std::string DemoNode::metrics_text() {
   // appear once the engine registers them (on first transact/produce).
   metrics_.gauge("aviary_mempool_size", "pending transactions")
       .set(static_cast<std::int64_t>(mempool_.size()));
+  log_.report(metrics_);
   return metrics_.prometheus_text();
 }
 
