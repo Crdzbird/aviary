@@ -2,8 +2,8 @@
 # Full CI gate: C++ build + tests, a sanitized pass, the Dart & Go bindings, and
 # Flutter analyze. Run locally or from .github/workflows/ci.yml.
 #
-# Prereq: cipherbird's cipherbird_c built. Override its location with CIPHERBIRD_ROOT
-# (default: a sibling ../cryptolib checkout).
+# The build links the CipherBird release pinned in cmake/cipherbird_pin.cmake.
+# Set CIPHERBIRD_ROOT to link a CipherBird checkout you built instead.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -11,21 +11,22 @@ cd "$ROOT"
 CMAKE_ARGS=()
 if [[ -n "${CIPHERBIRD_ROOT:-}" ]]; then CMAKE_ARGS+=("-DCIPHERBIRD_ROOT=${CIPHERBIRD_ROOT}"); fi
 
-echo "-- 1/5  C++ build + tests --------------------------------------------"
+echo "-- 1/6  C++ build + tests --------------------------------------------"
 cmake -S . -B build -G "Unix Makefiles" ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"}
 cmake --build build
 ctest --test-dir build --output-on-failure
 
-echo "-- 2/5  ASan + UBSan -------------------------------------------------"
+echo "-- 2/6  ASan + UBSan -------------------------------------------------"
 cmake -S . -B build-asan -G "Unix Makefiles" -DAVIARY_SANITIZE=ON ${CMAKE_ARGS[@]+"${CMAKE_ARGS[@]}"}
 cmake --build build-asan
 ASAN_OPTIONS=detect_leaks=0 ctest --test-dir build-asan --output-on-failure
 
-echo "-- 3/5  Dart binding -------------------------------------------------"
+echo "-- 3/6  Dart binding -------------------------------------------------"
 ( cd bridge/bindings/dart && dart pub get && dart run bin/demo.dart && dart run bin/node_demo.dart )
 
-echo "-- 4/5  Go binding ---------------------------------------------------"
-( cd bridge/bindings/go && CGO_ENABLED=1 go run ./cmd/demo )
+echo "-- 4/6  Go binding ---------------------------------------------------"
+( cd bridge/bindings/go && CGO_ENABLED=1 go vet -unsafeptr=false ./... && CGO_ENABLED=1 go test ./... && CGO_ENABLED=1 go run ./cmd/demo )
+for example in atlas interop sentinel; do ( cd "examples/$example/server" && CGO_ENABLED=1 go build -o /dev/null ./... ); done
 
 echo "-- 5/6  JVM binding (Java + Kotlin) ----------------------------------"
 if command -v javac >/dev/null 2>&1; then

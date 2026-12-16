@@ -1,28 +1,22 @@
 #!/usr/bin/env bash
-# Build the self-contained JVM binding jar: compiled classes plus the native
-# libraries for every slot shipped by aviary_dart (darwin-arm64, linux-x64,
-# linux-arm64), each slot with an index.txt that NativeLoader extracts.
+# Builds the self-contained JVM jar: the compiled classes and one engine per
+# desktop platform (macOS arm64, Linux x64 and arm64, Windows x64), each slot
+# with the index.txt NativeLoader reads. See scripts/release/stage_slots.sh for
+# where the engines come from.
 # Usage: bash scripts/jvm/build_jar.sh [version]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-VERSION="${1:-1.1.1}"
-JVM="$ROOT/bridge/bindings/jvm"
-NATIVE="$ROOT/bridge/bindings/dart/native"
+VERSION="${1:-$(tr -d '[:space:]' < "$ROOT/VERSION")}"
 OUT="$ROOT/dist/jvm"
-STAGE="$JVM/out-jar"
-rm -rf "$STAGE"; mkdir -p "$STAGE" "$OUT"
-javac --release 23 "$JVM"/src/aviary/*.java -d "$STAGE"
-for slot in "$NATIVE"/*/; do
-  name="$(basename "$slot")"
-  mkdir -p "$STAGE/native/$name"
-  : > "$STAGE/native/$name/index.txt"
-  for lib in "$slot"*.dylib "$slot"*.so "$slot"*.dll; do
-    [[ -f "$lib" ]] || continue
-    cp "$lib" "$STAGE/native/$name/"
-    basename "$lib" >> "$STAGE/native/$name/index.txt"
-  done
+JAR="$OUT/aviary-$VERSION.jar"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+mkdir -p "$OUT"
+javac --release 23 "$ROOT"/bridge/bindings/jvm/src/aviary/*.java -d "$STAGE"
+bash "$ROOT/scripts/release/stage_slots.sh" "$STAGE/native"
+for slot in "$STAGE"/native/*/; do
+  ( cd "$slot" && find . -type f | sed 's#^\./##' > "$STAGE/index" && mv "$STAGE/index" index.txt )
 done
-jar --create --file "$OUT/aviary-$VERSION.jar" --main-class aviary.Main -C "$STAGE" .
-rm -rf "$STAGE"
-echo "ok: $OUT/aviary-$VERSION.jar ($(du -h "$OUT/aviary-$VERSION.jar" | cut -f1))"
-jar --list --file "$OUT/aviary-$VERSION.jar" | grep "native/" | grep -v "/$"
+jar --create --file "$JAR" --main-class aviary.Main -C "$STAGE" .
+echo "ok: $JAR ($(du -h "$JAR" | cut -f1))"
+jar --list --file "$JAR" | grep "native/" | grep -v "/$"

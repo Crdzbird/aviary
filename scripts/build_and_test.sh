@@ -2,8 +2,8 @@
 # One-shot verifier for the whole stack: C++ core + C ABI, then the Dart and Go
 # bindings, all asserting the same cross-language golden vectors.
 #
-# Prereq: cipherbird's cipherbird_c built (e.g. in ../cryptolib via `make lib` or
-# scripts/build_selfcontained.sh). Override its location with CIPHERBIRD_ROOT.
+# The build links the CipherBird release pinned in cmake/cipherbird_pin.cmake.
+# Set CIPHERBIRD_ROOT to link a CipherBird checkout you built instead.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

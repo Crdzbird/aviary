@@ -1,6 +1,5 @@
-// Local development workspace: the Go binding, the example servers and the
-// sibling CipherBird checkout. Consumers fetching the module ignore this file;
-// they build with the pkg-config tags against installed libraries.
+// Local development workspace: the Go binding and the example servers. Consumers
+// fetching the module ignore this file.
 go 1.26.0
 
 use (
@@ -8,5 +7,4 @@ use (
 	./examples/atlas/server
 	./examples/interop/server
 	./examples/sentinel/server
-	../cryptolib/bridge/bindings/go
 )

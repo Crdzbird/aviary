@@ -20,7 +20,7 @@ set(_aviary_cl_commit_date "")
 find_package(Git QUIET)
 if(NOT AVIARY_CIPHERBIRD_RELEASE AND GIT_EXECUTABLE AND EXISTS "${CIPHERBIRD_ROOT}/.git")
   execute_process(
-    COMMAND "${GIT_EXECUTABLE}" -C "${CIPHERBIRD_ROOT}" describe --tags --always --dirty
+    COMMAND "${GIT_EXECUTABLE}" -C "${CIPHERBIRD_ROOT}" describe --tags --exclude "*/*" --always --dirty
     OUTPUT_VARIABLE _aviary_cl_describe
     RESULT_VARIABLE _aviary_cl_rc
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -38,11 +38,16 @@ if(NOT AVIARY_CIPHERBIRD_RELEASE AND GIT_EXECUTABLE AND EXISTS "${CIPHERBIRD_ROO
     list(GET _aviary_cl_log 1 _aviary_cl_commit_date)
   endif()
 endif()
-message(STATUS "aviary: cipherbird revision  = ${AVIARY_CIPHERBIRD_REVISION} (${CIPHERBIRD_ROOT})")
+if(AVIARY_CIPHERBIRD_RELEASE)
+  set(_aviary_cl_root "${CIPHERBIRD_C_INCLUDE_DIR}")
+else()
+  set(_aviary_cl_root "${CIPHERBIRD_ROOT}")
+endif()
+message(STATUS "aviary: cipherbird revision  = ${AVIARY_CIPHERBIRD_REVISION} (${_aviary_cl_root})")
 
 set(_aviary_cl_lines
   "revision ${AVIARY_CIPHERBIRD_REVISION}"
-  "root ${CIPHERBIRD_ROOT}"
+  "root ${_aviary_cl_root}"
   "committed ${_aviary_cl_commit_date}")
 if(CIPHERBIRD_C_LIBRARY)
   list(GET CIPHERBIRD_C_LIBRARY 0 _aviary_cl_lib)

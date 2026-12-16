@@ -7,8 +7,8 @@
 # made by hand is used.
 #
 # Inputs:
-#   AVIARY_CIPHERBIRD_RELEASE  ON to use this path (the desktop scripts, CI
-#                              and the aviary_dart build hook set it).
+#   AVIARY_CIPHERBIRD_RELEASE  ON to use this path, the default for a desktop
+#                              build that names no checkout or library.
 #   AVIARY_CIPHERBIRD_MIRROR   optional base URL or directory holding the
 #                              release assets under their asset names; the
 #                              pinned hashes still decide what is accepted.
@@ -103,7 +103,25 @@ _aviary_cipherbird_fetch("cipherbird_c.h" "${_cb_raw}/bridge/cipherbird_c.h"
   "${AVIARY_CIPHERBIRD_HEADER_SHA256}")
 
 set(CIPHERBIRD_C_INCLUDE_DIR "${_cb_dir}" CACHE PATH "cipherbird_c.h of the pinned release" FORCE)
-set(_cb_libs "${_cb_dir}/${_cb_asset}")
+set(_cb_archive "${_cb_dir}/${_cb_asset}")
+
+# A sanitizer build instruments this project but not the released archive. Both
+# carry std::vector code under the same weak symbols, the linker keeps one copy,
+# and AddressSanitizer then reports container overflows that never happened. On
+# Apple platforms the archive is first linked into one object that keeps its C++
+# symbols to itself, so each side runs its own copy and the check stays on.
+if(APPLE AND (AVIARY_SANITIZE OR AVIARY_SANITIZE_THREAD))
+  set(_cb_isolated "${CMAKE_BINARY_DIR}/cipherbird_isolated.o")
+  execute_process(
+    COMMAND "${CMAKE_LINKER}" -r -arch "${_cb_arch}" -platform_version macos 12.0 12.0
+      -exported_symbol "_cipherbird_*" -force_load "${_cb_archive}" -o "${_cb_isolated}"
+    RESULT_VARIABLE _cb_rc ERROR_VARIABLE _cb_err)
+  if(NOT _cb_rc EQUAL 0)
+    message(FATAL_ERROR "aviary: could not isolate ${_cb_asset}: ${_cb_err}")
+  endif()
+  set(_cb_archive "${_cb_isolated}")
+endif()
+set(_cb_libs "${_cb_archive}")
 
 if(WIN32)
   list(APPEND _cb_libs ws2_32 crypt32 advapi32 user32 bcrypt)
