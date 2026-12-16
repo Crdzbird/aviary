@@ -4,23 +4,15 @@
 #include <utility>
 
 #include "aviary/codec.hpp"
-#include "cipherbird_c.h"
+#include "aviary/secret.hpp"
+#include "cipherbird_call.hpp"
 
 namespace aviary::custody {
 
 namespace {
-// Consume a CryptoBufferResult into Bytes; throws with the backend message on
-// failure. Frees the native buffer / error string.
-Bytes take(CryptoBufferResult r, const char* op) {
-  if (r.buf.data == nullptr) {
-    std::string msg = r.error ? r.error : std::string(op) + " failed";
-    if (r.error) cipherbird_str_free(r.error);
-    throw std::runtime_error("custody: " + msg);
-  }
-  Bytes out(r.buf.data, r.buf.data + r.buf.len);
-  cipherbird_buffer_free(&r.buf);
-  return out;
-}
+namespace engine = crypto::engine;
+
+CryptoKeyringHandle keyring(void* h) { return static_cast<CryptoKeyringHandle>(h); }
 
 // Hex of an address, usable as NUL-terminated AAD (raw address bytes may contain
 // zero bytes, which a C string would truncate).
@@ -41,95 +33,82 @@ codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()
 // -- Keyring -----------------------------------------------------------------
 
 Keyring Keyring::create() {
-  CryptoKeyringHandle h = cipherbird_keyring_create();
-  if (h == nullptr) throw std::runtime_error("custody: keyring create failed");
+  CryptoKeyringHandle h = nullptr;
+  engine::check(cipherbird_keyring_create(&h), "custody: keyring create");
   return Keyring(h);
 }
 
-Keyring::Keyring(Keyring&& o) noexcept : h_(o.h_) { o.h_ = nullptr; }
+Keyring::Keyring(Keyring&& o) noexcept : h_(std::exchange(o.h_, nullptr)) {}
 Keyring& Keyring::operator=(Keyring&& o) noexcept {
-  if (this != &o) {
-    if (h_) cipherbird_keyring_free(h_);
-    h_ = o.h_;
-    o.h_ = nullptr;
-  }
+  std::swap(h_, o.h_);
   return *this;
 }
-Keyring::~Keyring() {
-  if (h_) cipherbird_keyring_free(h_);
-}
+Keyring::~Keyring() { cipherbird_keyring_free(keyring(h_)); }
 
 bool Keyring::add_device_slot(ByteView factor_key) {
-  return cipherbird_keyring_add_device_slot(h_, factor_key.data(), factor_key.size()) == 1;
+  return cipherbird_keyring_add_device_slot(keyring(h_), factor_key.data(), factor_key.size()) == CIPHERBIRD_OK;
 }
 
 bool Keyring::add_passphrase_slot(std::string_view passphrase, bool sensitive) {
-  const std::string p(passphrase);
-  return cipherbird_keyring_add_passphrase_slot(h_, p.c_str(), sensitive ? 1 : 0) == 1;
+  const SecretText p(passphrase);
+  return cipherbird_keyring_add_passphrase_slot(keyring(h_), p.c_str(), sensitive ? 1 : 0) == CIPHERBIRD_OK;
 }
 
-std::size_t Keyring::slot_count() const { return cipherbird_keyring_slot_count(h_); }
+std::size_t Keyring::slot_count() const { return cipherbird_keyring_slot_count(keyring(h_)); }
 
 bool Keyring::remove_slot(std::size_t index) {
-  return cipherbird_keyring_remove_slot(h_, index) == 1;
+  return cipherbird_keyring_remove_slot(keyring(h_), index) == CIPHERBIRD_OK;
 }
 
 Bytes Keyring::serialise() const {
-  return take(cipherbird_keyring_serialise(h_), "keyring serialise");
+  return engine::bytes("custody: keyring serialise", cipherbird_keyring_serialise, keyring(h_));
 }
 
 Keyring Keyring::deserialise(ByteView blob) {
-  char* err = nullptr;
-  CryptoKeyringHandle h = cipherbird_keyring_deserialise(blob.data(), blob.size(), &err);
-  if (h == nullptr) {
-    std::string msg = err ? err : "keyring deserialise failed";
-    if (err) cipherbird_str_free(err);
-    throw std::runtime_error("custody: " + msg);
-  }
+  CryptoKeyringHandle h = nullptr;
+  engine::check(cipherbird_keyring_deserialise(blob.data(), blob.size(), &h), "custody: keyring deserialise");
   return Keyring(h);
 }
 
 Bytes Keyring::unlock_with_device(ByteView factor_key) const {
-  return take(cipherbird_keyring_unlock_with_device(h_, factor_key.data(), factor_key.size()),
-              "keyring unlock (device)");
+  return engine::bytes("custody: keyring unlock (device)", cipherbird_keyring_unlock_with_device, keyring(h_),
+                       factor_key.data(), factor_key.size());
 }
 
 Bytes Keyring::unlock_with_passphrase(std::string_view passphrase) const {
-  const std::string p(passphrase);
-  return take(cipherbird_keyring_unlock_with_passphrase(h_, p.c_str()),
-              "keyring unlock (passphrase)");
+  const SecretText p(passphrase);
+  return engine::bytes("custody: keyring unlock (passphrase)", cipherbird_keyring_unlock_with_passphrase,
+                       keyring(h_), p.c_str());
 }
 
 // -- Vault (committing AEAD keyed by the master) -----------------------------
 
 Vault::Vault(ByteView master_key) : master_(master_key.begin(), master_key.end()) {}
+Vault::Vault(Vault&& o) noexcept : master_(std::move(o.master_)) {}
+Vault& Vault::operator=(Vault&& o) noexcept {
+  std::swap(master_, o.master_);
+  return *this;
+}
+Vault::~Vault() { wipe_memory(master_.data(), master_.size()); }
 
 SealedBlob Vault::seal(ByteView plaintext, std::string_view aad) const {
   const auto* aadp = reinterpret_cast<const std::uint8_t*>(aad.data());
-  return take(cipherbird_committing_encrypt(plaintext.data(), plaintext.size(), master_.data(),
-                                           master_.size(), aadp, aad.size()),
-              "vault seal");
+  return engine::bytes("custody: vault seal", cipherbird_committing_encrypt, plaintext.data(), plaintext.size(), master_.data(), master_.size(), aadp, aad.size());
 }
 
 Bytes Vault::open(const SealedBlob& blob, std::string_view aad) const {
   const auto* aadp = reinterpret_cast<const std::uint8_t*>(aad.data());
-  return take(cipherbird_committing_decrypt(blob.data(), blob.size(), master_.data(),
-                                           master_.size(), aadp, aad.size()),
-              "vault open");
+  return engine::bytes("custody: vault open", cipherbird_committing_decrypt, blob.data(), blob.size(), master_.data(), master_.size(), aadp, aad.size());
 }
 
 SealedBlob Vault::seal_max(ByteView plaintext, std::string_view aad) const {
   const auto* aadp = reinterpret_cast<const std::uint8_t*>(aad.data());
-  return take(cipherbird_molecular_seal_with_key(plaintext.data(), plaintext.size(), master_.data(),
-                                                master_.size(), aadp, aad.size()),
-              "vault seal (molecular)");
+  return engine::bytes("custody: vault seal (molecular)", cipherbird_molecular_seal_with_key, plaintext.data(), plaintext.size(), master_.data(), master_.size(), aadp, aad.size());
 }
 
 Bytes Vault::open_max(const SealedBlob& blob, std::string_view aad) const {
   const auto* aadp = reinterpret_cast<const std::uint8_t*>(aad.data());
-  return take(cipherbird_molecular_open_with_key(blob.data(), blob.size(), master_.data(),
-                                                master_.size(), aadp, aad.size()),
-              "vault open (molecular)");
+  return engine::bytes("custody: vault open (molecular)", cipherbird_molecular_open_with_key, blob.data(), blob.size(), master_.data(), master_.size(), aadp, aad.size());
 }
 
 // -- PortableAccount (tiered account export) ---------------------------------
@@ -164,42 +143,47 @@ PortableAccount PortableAccount::decode(codec::ByteView bytes) {
 
 Bytes PortableAccount::seal_passphrase(std::string_view passphrase, std::uint64_t ops,
                                        std::size_t mem) const {
-  const Bytes payload = encode();
-  const std::string p(passphrase);
+  Bytes payload = encode();
+  const WipeGuard wipe_payload(payload);
+  const SecretText p(passphrase);
   const auto aad = portable_aad();
-  return take(cipherbird_molecular_seal(payload.data(), payload.size(), p.c_str(), aad.data(),
-                                       aad.size(), ops, mem),
-              "portable seal (passphrase)");
+  return engine::bytes("custody: portable seal (passphrase)", cipherbird_molecular_seal, payload.data(), payload.size(), p.c_str(), aad.data(), aad.size(), ops, mem);
 }
 
 PortableAccount PortableAccount::open_passphrase(codec::ByteView envelope,
                                                  std::string_view passphrase) {
-  const std::string p(passphrase);
+  const SecretText p(passphrase);
   const auto aad = portable_aad();
-  const Bytes payload = take(cipherbird_molecular_open(envelope.data(), envelope.size(), p.c_str(),
-                                                      aad.data(), aad.size()),
-                             "portable open (passphrase)");
+  Bytes payload = engine::bytes("custody: portable open (passphrase)", cipherbird_molecular_open, envelope.data(), envelope.size(), p.c_str(), aad.data(), aad.size());
+  const WipeGuard wipe_payload(payload);
   return decode(view(payload));
 }
 
 Bytes PortableAccount::seal_to(ByteView recipient_kem_public) const {
-  return crypto::pq_seal_to(view(encode()), recipient_kem_public, portable_aad());
+  Bytes payload = encode();
+  const WipeGuard wipe_payload(payload);
+  return crypto::pq_seal_to(view(payload), recipient_kem_public, portable_aad());
 }
 
 PortableAccount PortableAccount::open_to(codec::ByteView envelope, ByteView recipient_kem_secret) {
-  return decode(view(crypto::pq_open(envelope, recipient_kem_secret, portable_aad())));
+  Bytes payload = crypto::pq_open(envelope, recipient_kem_secret, portable_aad());
+  const WipeGuard wipe_payload(payload);
+  return decode(view(payload));
 }
 
 Bytes PortableAccount::seal_signed_to(ByteView recipient_kem_public, ByteView sender_sig_secret) const {
-  return crypto::pq_seal_signed_to(view(encode()), recipient_kem_public, sender_sig_secret,
+  Bytes payload = encode();
+  const WipeGuard wipe_payload(payload);
+  return crypto::pq_seal_signed_to(view(payload), recipient_kem_public, sender_sig_secret,
                                    portable_aad());
 }
 
 PortableAccount PortableAccount::open_signed_from(codec::ByteView envelope,
                                                   ByteView recipient_kem_secret,
                                                   ByteView sender_sig_public) {
-  return decode(
-      view(crypto::pq_open_signed(envelope, recipient_kem_secret, sender_sig_public, portable_aad())));
+  Bytes payload = crypto::pq_open_signed(envelope, recipient_kem_secret, sender_sig_public, portable_aad());
+  const WipeGuard wipe_payload(payload);
+  return decode(view(payload));
 }
 
 // -- KeyStore ----------------------------------------------------------------
@@ -210,6 +194,7 @@ KeyStore KeyStore::create_with_passphrase(std::string_view passphrase, bool sens
     throw std::runtime_error("custody: could not add passphrase slot");
   }
   Bytes master = kr.unlock_with_passphrase(passphrase);
+  const WipeGuard wipe_master(master);
   KeyStore ks(std::move(kr));
   ks.vault_.emplace(view(master));
   return ks;
@@ -259,18 +244,18 @@ Bytes KeyStore::export_account(const Hash& address, std::string_view passphrase,
                                std::uint64_t ops, std::size_t mem) const {
   auto it = entries_.find(address);
   if (it == entries_.end()) throw std::runtime_error("custody: unknown address");
-  const Bytes secret = reveal_secret(address);  // also checks unlocked
+  Bytes secret = reveal_secret(address);  // also checks unlocked
+  const WipeGuard wipe_secret(secret);
 
   codec::CodecWriter w;
   w.write_bytes(view(it->second.public_key));
   w.write_bytes(view(secret));
-  const Bytes payload = w.take();
+  Bytes payload = w.take();
+  const WipeGuard wipe_payload(payload);
 
-  const std::string p(passphrase);
+  const SecretText p(passphrase);
   const auto* aadp = reinterpret_cast<const std::uint8_t*>(kExportAad);
-  return take(cipherbird_molecular_seal(payload.data(), payload.size(), p.c_str(), aadp,
-                                       std::char_traits<char>::length(kExportAad), ops, mem),
-              "account export");
+  return engine::bytes("custody: account export", cipherbird_molecular_seal, payload.data(), payload.size(), p.c_str(), aadp, std::char_traits<char>::length(kExportAad), ops, mem);
 }
 
 PortableAccount KeyStore::extract(const Hash& address) const {
@@ -285,25 +270,27 @@ Hash KeyStore::absorb(const PortableAccount& account) {
 
 Hash KeyStore::import_account(ByteView envelope, std::string_view passphrase) {
   if (!vault_) throw std::runtime_error("custody: key store is locked");
-  const std::string p(passphrase);
+  const SecretText p(passphrase);
   const auto* aadp = reinterpret_cast<const std::uint8_t*>(kExportAad);
-  const Bytes payload = take(cipherbird_molecular_open(envelope.data(), envelope.size(), p.c_str(),
-                                                      aadp, std::char_traits<char>::length(kExportAad)),
-                             "account import");
+  Bytes payload = engine::bytes("custody: account import", cipherbird_molecular_open, envelope.data(), envelope.size(), p.c_str(), aadp, std::char_traits<char>::length(kExportAad));
+  const WipeGuard wipe_payload(payload);
   codec::CodecReader r(view(payload));
   const Bytes public_key = r.read_bytes();
-  const Bytes secret = r.read_bytes();
+  Bytes secret = r.read_bytes();
+  const WipeGuard wipe_secret(secret);
   r.assert_fully_consumed();
   return add_account(view(public_key), view(secret));  // reseals under THIS master
 }
 
 void KeyStore::unlock_with_passphrase(std::string_view passphrase) {
   Bytes master = keyring_.unlock_with_passphrase(passphrase);
+  const WipeGuard wipe_master(master);
   vault_.emplace(view(master));
 }
 
 void KeyStore::unlock_with_device(ByteView factor_key) {
   Bytes master = keyring_.unlock_with_device(factor_key);
+  const WipeGuard wipe_master(master);
   vault_.emplace(view(master));
 }
 

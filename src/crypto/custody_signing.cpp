@@ -2,14 +2,15 @@
 
 #include <stdexcept>
 
+#include "aviary/secret.hpp"
+
 #include "aviary/account_state.hpp"
 #include "aviary/record_state.hpp"
 
 namespace aviary::custody {
 
 void wipe(Bytes& bytes) {
-  volatile std::uint8_t* p = bytes.data();
-  for (std::size_t i = 0; i < bytes.size(); ++i) p[i] = 0;
+  wipe_memory(bytes.data(), bytes.size());
 }
 
 namespace {

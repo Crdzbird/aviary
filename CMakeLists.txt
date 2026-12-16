@@ -124,7 +124,11 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/cipherbird_revision.cmake")
 # -- Core static library ------------------------------------------------------
 add_library(aviary_core STATIC
   src/version.cpp
-  src/crypto/cipherbird_backend.cpp
+  src/crypto/hash.cpp
+  src/crypto/signatures.cpp
+  src/crypto/bbs.cpp
+  src/crypto/opaque.cpp
+  src/crypto/channels.cpp
   src/crypto/keyring.cpp
   src/crypto/custody_signing.cpp
   src/crypto/threshold.cpp
@@ -303,6 +307,8 @@ endfunction()
 
 aviary_add_test(test_smoke tests/test_smoke.cpp)
 aviary_add_test(test_registry_threads tests/test_registry_threads.cpp)
+aviary_add_test(test_signature_rejection tests/test_signature_rejection.cpp)
+aviary_add_test(test_stored_data tests/test_stored_data.cpp)
 aviary_add_test(test_codec tests/test_codec.cpp)
 aviary_add_test(test_merkle tests/test_merkle.cpp)
 aviary_add_test(test_signature_cache tests/test_signature_cache.cpp)
