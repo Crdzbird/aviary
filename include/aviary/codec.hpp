@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -29,6 +30,9 @@ using ByteView = std::span<const std::uint8_t>;
 /// input. A declared length is always also checked against bytes remaining.
 inline constexpr std::size_t kMaxFieldLength = 256u * 1024u * 1024u;
 inline constexpr std::size_t kMaxListLength = 16u * 1024u * 1024u;
+/// Elements a list gets memory for before they are decoded. A declared count
+/// is only a claim, and an element can be far larger than its encoding.
+inline constexpr std::size_t kMaxListReserve = 256;
 
 /// Thrown on malformed, truncated, or non-canonical input during decoding.
 class CodecError : public std::runtime_error {
@@ -117,7 +121,7 @@ class CodecReader {
       throw CodecError("list count exceeds remaining bytes", pos_);
     }
     std::vector<T> v;
-    v.reserve(count);
+    v.reserve(std::min<std::size_t>(count, kMaxListReserve));
     for (std::uint32_t i = 0; i < count; ++i) v.push_back(decode_elem(*this));
     return v;
   }

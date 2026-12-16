@@ -25,7 +25,8 @@ namespace aviary::storage {
 
 class LogKvStore {
  public:
-  /// Open (creating if needed) the store at [path], replaying its log.
+  /// Open (creating if needed) the store at [path], replaying its log. A last
+  /// record that a crash cut short is dropped.
   explicit LogKvStore(std::filesystem::path path);
 
   void put(const std::string& key, codec::ByteView value);
@@ -39,6 +40,11 @@ class LogKvStore {
   /// On-disk log size in bytes (grows with every write; shrinks on compact).
   std::uint64_t log_bytes() const { return log_size_; }
 
+  /// Flush every write so far to the disk. put and erase leave that to the
+  /// operating system, so a power loss may drop the latest of them; what stays
+  /// is always a prefix of the log.
+  void sync();
+
   /// Rewrite the log keeping only live records. Returns the bytes reclaimed.
   std::uint64_t compact();
 
@@ -48,6 +54,7 @@ class LogKvStore {
     std::uint32_t len = 0;     // value length
   };
 
+  void open();
   void replay();
   Loc append(const std::string& key, codec::ByteView value, bool tombstone);
 

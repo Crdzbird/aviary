@@ -1,8 +1,9 @@
-#include <map>
-#include <optional>
 #include "aviary/kvstore.hpp"
 
+#include <optional>
 #include <stdexcept>
+
+#include "durable.hpp"
 
 namespace aviary::storage {
 
@@ -37,8 +38,7 @@ LogKvStore::LogKvStore(std::filesystem::path path) : path_(std::move(path)) {
     }
     std::ofstream create(path_, std::ios::binary);  // touch
   }
-  file_.open(path_, std::ios::in | std::ios::out | std::ios::binary);
-  if (!file_) throw std::runtime_error("kvstore: cannot open " + path_.string());
+  open();
   replay();
 }
 
@@ -46,27 +46,46 @@ void LogKvStore::replay() {
   index_.clear();
   file_.clear();
   file_.seekg(0, std::ios::beg);
-  std::uint64_t pos = 0;
+  const std::uint64_t size = std::filesystem::file_size(path_);
+  std::uint64_t end = 0;  // of the last whole record
   std::uint32_t key_len = 0;
   while (read_u32(file_, key_len)) {
-    pos += 4;
+    std::uint64_t pos = end + 4;
+    if (key_len > size - pos) break;
     std::string key(key_len, '\0');
     file_.read(key.data(), key_len);
-    if (file_.gcount() != static_cast<std::streamsize>(key_len)) break;  // truncated tail
     pos += key_len;
-    std::uint32_t vlen = 0;
-    if (!read_u32(file_, vlen)) break;
+    std::uint32_t value_len = 0;
+    if (!read_u32(file_, value_len)) break;
     pos += 4;
-    if (vlen == kTombstone) {
+    if (value_len == kTombstone) {
       index_.erase(key);
-    } else {
-      index_[key] = Loc{pos, vlen};  // value starts here
-      file_.seekg(vlen, std::ios::cur);
-      pos += vlen;
+      end = pos;
+      continue;
     }
+    if (value_len > size - pos) break;
+    index_[key] = Loc{pos, value_len};
+    file_.seekg(value_len, std::ios::cur);
+    end = pos + value_len;
   }
-  log_size_ = pos;
   file_.clear();
+  log_size_ = end;
+  if (end == size) return;
+  // Later records are placed by offset, so the incomplete one has to go.
+  file_.close();
+  std::filesystem::resize_file(path_, end);
+  open();
+}
+
+void LogKvStore::open() {
+  file_.open(path_, std::ios::in | std::ios::out | std::ios::binary);
+  if (!file_) throw std::runtime_error("kvstore: cannot open " + path_.string());
+}
+
+void LogKvStore::sync() {
+  file_.flush();
+  if (!file_) throw std::runtime_error("kvstore: write failed for " + path_.string());
+  sync_file(path_);
 }
 
 LogKvStore::Loc LogKvStore::append(const std::string& key, codec::ByteView value,
@@ -90,6 +109,7 @@ LogKvStore::Loc LogKvStore::append(const std::string& key, codec::ByteView value
     log_size_ += 4 + key.size() + 4 + value.size();
   }
   file_.flush();
+  if (!file_) throw std::runtime_error("kvstore: write failed for key " + key);
   return loc;
 }
 
@@ -126,26 +146,25 @@ std::vector<std::string> LogKvStore::keys() const {
 }
 
 std::uint64_t LogKvStore::compact() {
-  // Read every live value, then rewrite a fresh log with only those records.
-  std::map<std::string, Bytes> live;
-  for (const auto& [k, _] : index_) live[k] = *get(k);
-
   const std::uint64_t old_size = log_size_;
   const std::filesystem::path tmp = path_.string() + ".compact";
   {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    for (const auto& [k, v] : live) {
-      put_u32(out, static_cast<std::uint32_t>(k.size()));
-      out.write(k.data(), static_cast<std::streamsize>(k.size()));
-      put_u32(out, static_cast<std::uint32_t>(v.size()));
-      if (!v.empty()) out.write(reinterpret_cast<const char*>(v.data()),
-                                static_cast<std::streamsize>(v.size()));
+    for (const auto& [key, loc] : index_) {
+      const Bytes value = *get(key);
+      put_u32(out, static_cast<std::uint32_t>(key.size()));
+      out.write(key.data(), static_cast<std::streamsize>(key.size()));
+      put_u32(out, loc.len);
+      out.write(reinterpret_cast<const char*>(value.data()), static_cast<std::streamsize>(value.size()));
     }
+    out.flush();
+    if (!out) throw std::runtime_error("kvstore: cannot write " + tmp.string());
   }
+  sync_file(tmp);
   file_.close();
   std::filesystem::rename(tmp, path_);
-  file_.open(path_, std::ios::in | std::ios::out | std::ios::binary);
-  if (!file_) throw std::runtime_error("kvstore: reopen after compact failed");
+  sync_directory(path_.parent_path());
+  open();
   replay();  // rebuild the index against the compacted log
   return old_size > log_size_ ? old_size - log_size_ : 0;
 }

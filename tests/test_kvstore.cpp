@@ -94,6 +94,36 @@ int main() {
     CHECK(*kv.get(std::string("k\0e\1y", 5)) == b("v"));
   }
 
+  std::printf("== a log cut short at any byte opens, and keeps working ==\n");
+  {
+    std::filesystem::remove_all(path.parent_path());
+    {
+      LogKvStore kv(path);
+      kv.put("alice", view(b("100")));
+      kv.put("bob", view(b("42")));
+      kv.erase("alice");
+      kv.put("carol", view(b("777")));
+      kv.sync();
+    }
+    const std::uint64_t whole = std::filesystem::file_size(path);
+    bool usable = true, ordered = true;
+    for (std::uint64_t cut = whole; cut-- > 0;) {
+      std::filesystem::resize_file(path, cut);
+      {
+        LogKvStore kv(path);
+        ordered = ordered && !kv.has("carol") && kv.log_bytes() <= cut;
+        kv.put("dave", view(b("after the crash")));
+      }
+      LogKvStore kv(path);
+      usable = usable && kv.has("dave") && *kv.get("dave") == b("after the crash");
+      for (const std::string& key : kv.keys()) usable = usable && kv.get(key).has_value();
+      kv.erase("dave");
+      usable = usable && kv.compact() > 0 && !LogKvStore(path).has("dave");
+    }
+    CHECK(ordered);
+    CHECK(usable);
+  }
+
   std::filesystem::remove_all(path.parent_path());
   return bctest::summary();
 }

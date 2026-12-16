@@ -109,13 +109,22 @@ Block PowEngine::propose_subchain(std::vector<Transaction> txs, std::uint64_t ti
 }
 
 bool PowEngine::mine(Block& block, std::uint64_t max_iters) const {
-  PowData d{target_, 0};
-  for (std::uint64_t nonce = 0; nonce < max_iters; ++nonce) {
-    d.nonce = nonce;
-    block.header.consensus_data = d.encode();
-    if (meets_target(block.header.hash(), target_)) return true;
+  if (max_iters == 0) return false;
+  // The nonce is the last field of the last field of the header, so only the
+  // final eight bytes of what is hashed change between attempts.
+  block.header.consensus_data = PowData{target_, 0}.encode();
+  const Bytes header = block.header.encode();
+  Bytes image{static_cast<std::uint8_t>(crypto::Domain::kHeader)};
+  image.insert(image.end(), header.begin(), header.end());
+  std::uint64_t nonce = 0;
+  bool solved = false;
+  while (!solved && nonce < max_iters) {
+    for (std::size_t i = 0; i < 8; ++i) image[image.size() - 1 - i] = static_cast<std::uint8_t>(nonce >> (8 * i));
+    solved = meets_target(crypto::blake3_256(image), target_);
+    ++nonce;
   }
-  return false;
+  block.header.consensus_data = PowData{target_, nonce - 1}.encode();
+  return solved;
 }
 
 BlockError PowEngine::submit(const Block& block, codec::ByteView /*justification*/) {
