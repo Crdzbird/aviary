@@ -58,25 +58,23 @@ asset. `dart compile exe` does not run build hooks, so use `dart build cli`
 for executables. `Aviary.loadedFrom` reports which library was opened, and
 `AVIARY_DYLIB` set to a library path overrides the lookup for testing.
 
-On macOS the engine ships inside the package under `native/darwin-arm64`,
-and the hook skips it when the application depends on the `aviary` or
+The package carries the engine of every desktop platform under
+`native/<os>-<arch>`, and only the one of the target ends up in the app. On
+macOS the hook skips it when the application depends on the `aviary` or
 `aviary_lite` plugin, because those link the engine into the app themselves
-and a second copy would be dead weight. On Linux and Windows the hook gets
-the engine by itself; see the next section.
+and a second copy would be dead weight.
 
 ## Linux and Windows engines
 
 There are three engines: `libaviary_c-linux-x64.so`,
-`libaviary_c-linux-arm64.so` and `aviary_c-windows-x64.dll`. None is
-committed to the repository and none is built by hand. The Desktop engines
-workflow (`.github/workflows/desktop-engines.yml`) builds each one on its
-own operating system with `scripts/desktop/build_engine.sh`, runs the C++
-suite against the same build, checks that it exports exactly the 265
-functions of `aviary_c.h` and needs nothing beyond the system C library,
-attests it, and then runs this package's suite and the engine vectors
-against it through the hook. `native/desktop_engines.sha256` pins the
-SHA-256 of the engines a package version accepts, and `desktop_engines.run`
-names the run that built them (`scripts/release/desktop_engines.sh pin`).
+`libaviary_c-linux-arm64.so` and `aviary_c-windows-x64.dll`. None is built by
+hand. The Desktop engines workflow (`.github/workflows/desktop-engines.yml`)
+builds each one on its own operating system, runs the C++ suite against the
+same build, checks that it exports exactly the functions of `aviary_c.h` and
+needs nothing beyond the system C library, and attests it.
+`scripts/release/desktop_engines.sh pin` verifies the attestation, places the
+files in the packages and records the run and the SHA-256 of each file beside
+the script; CI refuses any other file.
 
 Each engine is self contained. CipherBird is linked in from the static
 archive its own CI builds and attests, taken from the CipherBird release

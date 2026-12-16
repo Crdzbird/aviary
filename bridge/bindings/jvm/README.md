@@ -149,8 +149,8 @@ bash scripts/jvm/build_jar.sh 1.0.0
 java --enable-native-access=ALL-UNNAMED -jar dist/jvm/aviary-1.0.0.jar
 ```
 
-The jar carries the compiled binding and the native engine for macOS arm64,
-Linux x64 and arm64 and Windows x64 under `/native/<os>-<arch>/`; `NativeLoader`
+The jar carries the compiled binding and the native engine for macOS
+and Linux (x64 and arm64) and Windows x64 under `/native/<os>-<arch>/`; `NativeLoader`
 extracts the slot (every file in its `index.txt`, today one self contained
 library with CipherBird linked in) into a temporary directory, and
 `-Daviary.path` or `AVIARY_DYLIB` still override it. Attach the jar to a GitHub release or

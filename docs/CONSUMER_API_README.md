@@ -252,46 +252,24 @@ func (s *server) produceBlock(w http.ResponseWriter, r *http.Request) {
 
 ## Build & deploy
 
-### Dynamic (default, dev)
+The Go module carries the engine of every platform as a static archive, so the
+program is one file: no `libaviary_c` to ship, no rpath, no `LD_LIBRARY_PATH`,
+only the system C++ runtime.
 
 ```bash
 CGO_ENABLED=1 go build -o aviary-api ./cmd/server
 ```
 
-Ship `libaviary_c` alongside, or rely on the baked dev
-rpaths / set `LD_LIBRARY_PATH`.
-
-### Static (recommended for containers) - one self-contained binary
-
-Build the merged static archive once, then link it in:
-
-```bash
-( cd ../aviary && scripts/build_static_archive.sh )   # build/static/libaviary_c.a
-
-CGO_ENABLED=1 go build -tags aviary_static -o aviary-api ./cmd/server
-```
-
-The result has **no `libaviary_c` shared-library
-dependency** - nothing to ship, no rpath, no `LD_LIBRARY_PATH` (only the system
-C++ runtime). Verify:
-
-```bash
-otool -L aviary-api | grep -i aviary || echo "self-contained ok"   # macOS
-ldd      aviary-api | grep -i aviary || echo "self-contained ok"   # Linux
-```
-
-### Docker (multi-stage, static)
+### Docker (multi-stage)
 
 ```dockerfile
-FROM golang:1.24 AS build
-RUN apt-get update && apt-get install -y cmake ninja-build clang
+FROM golang:1.25-trixie AS build
 WORKDIR /src
-# COPY both repos (aviary-api, aviary) side by side,
-# build the static archive, then:
-RUN CGO_ENABLED=1 go build -tags aviary_static \
-    -o /out/aviary-api ./cmd/server
+COPY . .
+RUN CGO_ENABLED=1 go build -o /out/aviary-api ./cmd/server
 
-FROM gcc:14-slim          # provides libstdc++ for the C++ runtime
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 ca-certificates
 COPY --from=build /out/aviary-api /usr/local/bin/
 EXPOSE 8080
 ENTRYPOINT ["aviary-api"]
