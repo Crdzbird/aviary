@@ -141,7 +141,7 @@ class _InteropScreenState extends State<InteropScreen> {
       _client = pb.InteropClient(_channel!);
       await _runAll();
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
@@ -185,7 +185,7 @@ class _InteropScreenState extends State<InteropScreen> {
       await _runLedger();
       await _runTree();
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     } finally {
       if (mounted) setState(() => _running = false);
     }
@@ -401,6 +401,7 @@ class _InteropScreenState extends State<InteropScreen> {
   }
 
   void _set(_Check c, bool pass, String detail) {
+    if (!mounted) return;
     setState(() {
       c.pass = pass;
       c.detail = detail;
