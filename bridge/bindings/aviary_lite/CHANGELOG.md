@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- iOS and macOS: the engine is a dynamic framework embedded in the app. The
+  static archive earlier versions shipped was dropped by the linker, so an app
+  could not find the engine.
+- The Android library shrinks from 7.1 to 3.9 MB on arm64 and from 8.7 to
+  5.2 MB on x86_64.
+- The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL
+  3.5.10, liboqs 0.17.0, libsecp256k1 0.8.0, blst 0.3.17). Data sealed and
+  signatures made by 1.1.1 still open and verify.
+- Networking has tighter bounds: frame sizes, what is relayed before it is
+  verified, and how far ahead of its own round a node keeps messages.
+- A block that was committed is no longer reported as rejected when writing
+  it to the archive fails, and pending transactions survive a failed commit.
+- No C++ exception can leave a C function; a null handle is an error instead
+  of a crash. Buffers that held secrets are wiped when freed. The event log
+  keeps the newest 16384 events and counts what it dropped.
+
 ## 1.1.1
 
 The bundled native libraries are rebuilt from Aviary 1.1.1 on CipherBird

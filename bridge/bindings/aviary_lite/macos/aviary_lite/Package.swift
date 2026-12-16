@@ -12,12 +12,12 @@ let package = Package(
     dependencies: [],
     targets: [
         .binaryTarget(
-            name: "Aviary",
-            path: "Aviary.xcframework"
+            name: "AviaryC",
+            path: "AviaryC.xcframework"
         ),
         .target(
             name: "aviary_lite",
-            dependencies: ["Aviary"],
+            dependencies: ["AviaryC"],
             resources: [
                 .process("PrivacyInfo.xcprivacy"),
             ]

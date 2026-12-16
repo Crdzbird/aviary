@@ -21,7 +21,9 @@ DynamicLibrary _openPlatformLibrary(String? path) {
   }
   final asset = _openBundledAsset();
   if (asset != null) return _found('asset', asset);
-  if (Platform.isAndroid) return _found('system', _openAndroid());
+  if (Platform.isAndroid) {
+    return _found('system', DynamicLibrary.open('libaviary_c.so'));
+  }
   final process = DynamicLibrary.process();
   if (process.providesSymbol('aviary_init')) return _found('process', process);
   final bundled = _bundledLibraryPath();
@@ -48,15 +50,6 @@ DynamicLibrary? _openBundledAsset() {
   } finally {
     calloc.free(out);
   }
-}
-
-DynamicLibrary _openAndroid() {
-  try {
-    DynamicLibrary.open('libcipherbird.so');
-  } on ArgumentError catch (_) {
-    return DynamicLibrary.open('libaviary_c.so');
-  }
-  return DynamicLibrary.open('libaviary_c.so');
 }
 
 final _symbols = Expando<Map<String, Pointer<Void>>>();

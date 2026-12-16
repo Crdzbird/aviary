@@ -4,9 +4,8 @@ Aviary is a ledger you embed in your own app or service. A chain runs
 in process, finalizes every block with BFT consensus, and lets anyone who
 holds only its 32 byte state root verify what it contains. Money is one use;
 the same engine keeps tamper evident application data. This package is
-Aviary for Flutter sharing the CipherBird crypto engine with the
-`cipherbird` package, which it depends on and re-exports, so an app that
-uses both carries one engine.
+Aviary for Flutter. The engine ships inside the plugin with everything it
+needs, so there is nothing else to install.
 
 ## What you get
 
@@ -41,8 +40,8 @@ uses both carries one engine.
 The same engine backs the Go, Node.js, JVM and Swift bindings, and every
 binding computes byte identical state.
 
-Prefer `aviary_lite` when the app does not use CipherBird directly: it
-bundles the engine and has no extra dependency.
+`aviary_lite` carries the same engine under another name; an app needs only
+one of the two.
 
 ## Install
 
@@ -91,15 +90,15 @@ live event stream with metrics, an equipment record that is registered,
 serviced, handed over and proven, and four validators reaching consensus
 over a `PeerMesh`. Run it with `flutter run` from `example/`.
 
-## How the engine is shared
+## The engine
 
-On iOS and macOS the app embeds both `AviaryC.framework` and
-`CipherBird.framework`; Aviary's `cipherbird_*` symbols resolve at load time
-against CipherBird. On Android the plugin loads `libcipherbird.so` before
-`libaviary_c.so`, because the CipherBird library's SONAME is still
-`libcipherbird_c.so` and the dynamic linker would not find it by its file
-name otherwise. Both loads happen in the plugin's startup provider and in
-the Dart loader, so an app does not have to do anything.
+The plugin carries one library per platform, `AviaryC.framework` on iOS and
+macOS and `libaviary_c.so` on Android. The CipherBird crypto engine is linked
+into it and stays private: only the `aviary_*` functions are exported. An app
+that also uses the `cipherbird` package, or any other crypto library, runs it
+next to Aviary without conflict. Until 1.1.1 this package depended on
+`cipherbird` and re-exported it; add `cipherbird` to your own pubspec if you
+call it directly.
 
 ## Desktop: Linux and Windows
 

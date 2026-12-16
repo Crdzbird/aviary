@@ -8,7 +8,7 @@ Future<void> _tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-/// The example app as built for the desktop, with the engine its build put
+/// The example app as built for a device, with the engine its build put
 /// in the bundle: a proof, a finalized block, a record and a consensus round.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();

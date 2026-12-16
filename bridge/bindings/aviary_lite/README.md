@@ -40,8 +40,8 @@ into the native library, so there is no other dependency to add.
 The same engine backs the Go, Node.js, JVM and Swift bindings, and every
 binding computes byte identical state.
 
-Prefer `aviary` when the app also uses the `cipherbird` package: that
-variant shares one engine with it instead of carrying a second copy.
+The `aviary` package carries the same engine; use whichever name your app
+already depends on.
 
 ## Install
 
