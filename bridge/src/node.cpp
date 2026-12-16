@@ -46,14 +46,8 @@ AviaryBufferResult aviary_account_address(const uint8_t* public_key, size_t pk_l
 }
 
 int aviary_node_credit(AviaryNode node, const uint8_t* address, uint64_t amount) {
-  try {
-    as_node(node)->credit(to_hash32(address), static_cast<aviary::codec::u128>(amount));
-    return AVIARY_OK;
-  } catch (const aviary::node::GenesisSealedError&) {
-    return AVIARY_ERR_GENESIS_SEALED;
-  } catch (...) {
-    return AVIARY_ERR;
-  }
+  void_call([&] { as_node(node)->credit(to_hash32(address), static_cast<aviary::codec::u128>(amount)); });
+  return aviary_last_status();
 }
 
 AviaryBufferResult aviary_node_submit_transfer(
@@ -125,7 +119,7 @@ uint64_t aviary_node_nonce(AviaryNode node, const uint8_t* address) {
 }
 uint64_t aviary_node_next_nonce(AviaryNode node, const uint8_t* address) {
   return value_call<uint64_t>(0, [&]() -> uint64_t {
-    if (!node || !address) return 0;
+    require(node && address, "null argument");
     return as_node(node)->next_nonce(to_hash32(address));
   });
 }
@@ -148,7 +142,7 @@ AviaryBufferResult aviary_node_drain_events(AviaryNode node) {
 }
 AviaryBufferResult aviary_node_submit_tx(AviaryNode node, const uint8_t* tx, size_t tx_len) {
   return buffer_call([&] {
-    if (!node || !tx) return error_result("null node or transaction");
+    require(node && tx, "null node or transaction");
     const aviary::crypto::Hash id = as_node(node)->submit_encoded(cbv(tx, tx_len));
     return bytes_result(id.data(), id.size());
   });
@@ -157,7 +151,7 @@ AviaryBufferResult aviary_node_submit_transfer_keystore(AviaryNode node, AviaryK
                                                         const uint8_t* from, const uint8_t* to,
                                                         uint64_t amount, uint64_t nonce, uint64_t fee) {
   return buffer_call([&] {
-    if (!node || !ks || !from || !to) return error_result("null node, keystore or address");
+    require(node && ks && from && to, "null node, keystore or address");
     aviary::Transaction tx = aviary::custody::sign_transfer(
         *as_ks(ks), to_hash32(from), to_hash32(to), static_cast<aviary::codec::u128>(amount), nonce,
         static_cast<aviary::codec::u128>(fee), as_node(node)->chain_id());
@@ -172,13 +166,13 @@ AviaryBufferResult aviary_node_snapshot(AviaryNode node) {
 }
 AviaryNode aviary_node_restore(const uint8_t* blob, size_t len) {
   return value_call<AviaryNode>(nullptr, [&]() -> AviaryNode {
-    if (!blob) return nullptr;
+    require(blob != nullptr, "null argument");
     return aviary::node::DemoNode::restore(cbv(blob, len)).release();
   });
 }
 AviaryNode aviary_node_restore_replay(const uint8_t* blob, size_t len) {
   return value_call<AviaryNode>(nullptr, [&]() -> AviaryNode {
-    if (!blob) return nullptr;
+    require(blob != nullptr, "null argument");
     return aviary::node::DemoNode::restore(cbv(blob, len), true).release();
   });
 }
@@ -187,9 +181,11 @@ AviaryBufferResult aviary_node_block_at(AviaryNode node, uint64_t height) {
     return bytes_result(as_node(node)->block_at(height).encode());
   });
 }
+uint64_t aviary_node_prune(AviaryNode node, uint64_t height) {
+  return value_call<uint64_t>(0, [&]() -> uint64_t { return as_node(node)->prune(height); });
+}
 void aviary_node_set_event_hook(AviaryNode node, AviaryEventFn fn, void* ctx) {
   void_call([&] {
-    if (!node) return;
     if (!fn) {
       as_node(node)->set_event_hook(nullptr);
       return;

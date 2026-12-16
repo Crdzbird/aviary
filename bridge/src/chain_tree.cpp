@@ -76,11 +76,11 @@ AviaryBufferResult aviary_chain_tree_node_encode(
     n.chain_id = chain_id;
     n.blueprint = aviary::ChainBlueprint::decode_all(cbv(blueprint, blueprint_len));
     n.assurance_level = assurance_level;
-    if (account_count > 0 && (!account_addrs || !account_balances)) return error_result("tree node: null accounts");
+    if (account_count > 0 && (!account_addrs || !account_balances)) return error_result("tree node: null accounts", AVIARY_ERR_BAD_INPUT);
     for (size_t i = 0; i < account_count; ++i)
       n.accounts.push_back(aviary::GenesisAccount{to_hash32(account_addrs + 32 * i),
                                                         static_cast<aviary::codec::u128>(account_balances[i])});
-    if (validator_count > 0 && (!validator_pks || !validator_powers)) return error_result("tree node: null validators");
+    if (validator_count > 0 && (!validator_pks || !validator_powers)) return error_result("tree node: null validators", AVIARY_ERR_BAD_INPUT);
     for (size_t i = 0; i < validator_count; ++i) {
       aviary::node::ChainTreeSpec::Validator v;
       v.bls_public = owned(validator_pks + 48 * i, 48);
@@ -106,13 +106,13 @@ AviaryBufferResult aviary_chain_tree_node_encode(
 }
 
 AviaryBufferResult aviary_chain_tree_spec_error(const uint8_t* spec, size_t spec_len) {
-  try {
-    std::string e = aviary::node::ChainTreeSpec::decode_all(cbv(spec, spec_len)).validate();
-    return bytes_result(reinterpret_cast<const std::uint8_t*>(e.data()), e.size());
-  } catch (const std::exception& e) {
-    std::string m = std::string("malformed spec: ") + e.what();
-    return bytes_result(reinterpret_cast<const std::uint8_t*>(m.data()), m.size());
-  }
+  return buffer_call([&] {
+    try {
+      return string_result(aviary::node::ChainTreeSpec::decode_all(cbv(spec, spec_len)).validate());
+    } catch (const std::exception& e) {
+      return string_result(std::string("malformed spec: ") + e.what());
+    }
+  });
 }
 
 AviaryChainTree aviary_chain_tree_build(const uint8_t* spec, size_t spec_len) {
@@ -123,7 +123,7 @@ AviaryChainTree aviary_chain_tree_build(const uint8_t* spec, size_t spec_len) {
 
 AviaryBufferResult aviary_chain_tree_chain_ids(AviaryChainTree t) {
   return buffer_call([&] {
-    if (!t) return error_result("null tree");
+    require(t != nullptr, "null tree");
     aviary::codec::CodecWriter w;
     w.write_list(as_tree(t)->chain_ids(), [](aviary::codec::CodecWriter& ww, std::uint64_t id) { ww.write_u64(id); });
     return bytes_result(w.take());
@@ -137,13 +137,13 @@ uint64_t aviary_chain_tree_height(AviaryChainTree t, uint64_t chain_id) {
 }
 AviaryBufferResult aviary_chain_tree_genesis(AviaryChainTree t, uint64_t chain_id) {
   return buffer_call([&] {
-    if (!t) return error_result("null tree");
+    require(t != nullptr, "null tree");
     return bytes_result(as_tree(t)->node(chain_id).genesis.encode());
   });
 }
 AviaryBufferResult aviary_chain_tree_tip(AviaryChainTree t, uint64_t chain_id) {
   return buffer_call([&] {
-    if (!t) return error_result("null tree");
+    require(t != nullptr, "null tree");
     return bytes_result(as_tree(t)->node(chain_id).chain.engine->tip().encode());
   });
 }
@@ -155,20 +155,20 @@ uint32_t aviary_chain_tree_pending_anchors(AviaryChainTree t, uint64_t chain_id)
 }
 AviaryBufferResult aviary_chain_tree_produce(AviaryChainTree t, uint64_t chain_id, uint64_t timestamp) {
   return buffer_call([&] {
-    if (!t) return error_result("null tree");
+    require(t != nullptr, "null tree");
     return bytes_result(as_tree(t)->produce(chain_id, timestamp).encode());
   });
 }
 AviaryBufferResult aviary_chain_tree_prove_account(AviaryChainTree t, uint64_t chain_id, const uint8_t* address) {
   return buffer_call([&] {
-    if (!t) return error_result("null tree");
-    if (!address) return error_result("null address");
+    require(t != nullptr, "null tree");
+    require(address != nullptr, "null address");
     return bytes_result(as_tree(t)->prove_account(chain_id, to_hash32(address)).encode());
   });
 }
 int aviary_chain_tree_verify(AviaryChainTree t, const uint8_t* proof, size_t proof_len) {
   return value_call<int>(0, [&]() -> int {
-    if (!t || !proof) return 0;
+    require(t && proof, "null argument");
     return as_tree(t)->verify(aviary::SubchainProof::decode_all(cbv(proof, proof_len))) ? 1 : 0;
   });
 }
@@ -186,7 +186,7 @@ void aviary_chain_tree_free(AviaryChainTree t) { delete static_cast<CallbackTree
 
 AviaryBufferResult aviary_chain_tree_snapshot(AviaryChainTree t) {
   return buffer_call([&] {
-    if (!t) return error_result("null tree");
+    require(t != nullptr, "null tree");
     return bytes_result(as_tree(t)->snapshot());
   });
 }
@@ -194,7 +194,7 @@ AviaryBufferResult aviary_chain_tree_snapshot(AviaryChainTree t) {
 AviaryChainTree aviary_chain_tree_restore(const uint8_t* spec, size_t spec_len,
                                           const uint8_t* snapshot, size_t snapshot_len) {
   return value_call<AviaryChainTree>(nullptr, [&]() -> AviaryChainTree {
-    if (!spec || !snapshot) return nullptr;
+    require(spec && snapshot, "null argument");
     return CallbackTree::restore(aviary::node::ChainTreeSpec::decode_all(cbv(spec, spec_len)),
                                  cbv(snapshot, snapshot_len)).release();
   });

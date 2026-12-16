@@ -192,7 +192,7 @@ int aviary_credential_gate_admit(AviaryCredentialGate g, uint32_t epoch,
                                        size_t challenge_len, const uint8_t* presentation,
                                        size_t presentation_len, uint64_t now) {
   return value_call<int>(0, [&]() -> int {
-    if (g == nullptr) return 0;
+    require(g != nullptr, "null argument");
     return as_gate(g)->admit(epoch, scope ? scope : "", cbv(challenge, challenge_len),
                              cbv(presentation, presentation_len), now)
                ? 1
@@ -272,7 +272,7 @@ AviaryBufferResult aviary_credential_gate_admit_pseudonymous(
     AviaryCredentialGate g, uint32_t epoch, const char* scope, const uint8_t* challenge,
     size_t challenge_len, const uint8_t* presentation, size_t presentation_len, uint64_t now) {
   return buffer_call([&] {
-    if (g == nullptr) return error_result("null gate");
+    require(g != nullptr, "null gate");
     std::optional<aviary::crypto::Bytes> nym =
         as_gate(g)->admit_pseudonymous(epoch, scope ? scope : "", cbv(challenge, challenge_len),
                                        cbv(presentation, presentation_len), now);
@@ -294,9 +294,13 @@ int aviary_credential_gate_note_admission(AviaryCredentialGate g, uint32_t epoch
                                                 const char* scope, const uint8_t* nym,
                                                 size_t nym_len) {
   return value_call<int>(0, [&]() -> int {
-    if (g == nullptr) return 0;
+    require(g != nullptr, "null argument");
     return as_gate(g)->note_admission(epoch, scope ? scope : "", cbv(nym, nym_len)) ? 1 : 0;
   });
+}
+
+uint64_t aviary_credential_gate_forget_admissions(AviaryCredentialGate g, uint32_t epoch) {
+  return value_call<uint64_t>(0, [&]() -> uint64_t { return as_gate(g)->forget_admissions_before(epoch); });
 }
 
 // -- Admission handshake: anonymous membership before a peer joins the mesh ----
@@ -314,7 +318,7 @@ AviaryBufferResult aviary_admission_answer(const uint8_t* policy, size_t policy_
                                            const uint8_t* credential, size_t credential_len,
                                            const uint8_t* challenge, size_t challenge_len) {
   return buffer_call([&] {
-    if (!policy || !credential || !challenge) return error_result("null policy, credential or challenge");
+    require(policy && credential && challenge, "null policy, credential or challenge");
     const auto p = cg::CredentialPolicy::decode_all(cbv(policy, policy_len));
     const auto cred = decode_credential(credential, credential_len);
     return bytes_result(aviary::p2p::answer_admission_challenge(p, cred, cbv(challenge, challenge_len)));
@@ -324,7 +328,7 @@ AviaryBufferResult aviary_admission_answer(const uint8_t* policy, size_t policy_
 int aviary_admission_granted(AviaryCredentialGate gate, uint32_t epoch, const uint8_t* nonce, size_t nonce_len,
                              const uint8_t* presentation, size_t presentation_len, uint64_t now) {
   return value_call<int>(0, [&]() -> int {
-    if (!gate || !nonce || !presentation) return 0;
+    require(gate && nonce && presentation, "null argument");
     return aviary::p2p::admission_granted(*as_gate(gate), epoch, cbv(nonce, nonce_len),
                                           cbv(presentation, presentation_len), now) ? 1 : 0;
   });

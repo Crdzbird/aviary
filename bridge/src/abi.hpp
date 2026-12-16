@@ -2,7 +2,6 @@
 
 #include <cstdlib>
 #include <cstring>
-#include <exception>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -26,7 +25,23 @@ inline char* dup_cstr(const char* text) noexcept {
   return p;
 }
 
-inline AviaryBufferResult error_result(const char* message) noexcept {
+/// Forgets the failure of the call before this one.
+void clear_failure() noexcept;
+/// Remembers why the current call fails, for aviary_last_status and
+/// aviary_last_error on this thread.
+void record_failure(AviaryStatus status, const char* message) noexcept;
+/// record_failure for the exception being handled.
+void record_exception() noexcept;
+
+/// Records a refusal and returns the value that reports it.
+template <class T>
+T refuse(T answer, const std::string& why) noexcept {
+  record_failure(AVIARY_ERR, why.c_str());
+  return answer;
+}
+
+inline AviaryBufferResult error_result(const char* message, AviaryStatus status = AVIARY_ERR) noexcept {
+  record_failure(status, message);
   return AviaryBufferResult{{nullptr, 0}, dup_cstr(message)};
 }
 inline AviaryBufferResult error_result(const std::string& message) noexcept { return error_result(message.c_str()); }
@@ -35,31 +50,35 @@ inline AviaryBufferResult error_result(const std::string& message) noexcept { re
 /// unwind into a C caller.
 template <class Body>
 AviaryBufferResult buffer_call(Body&& body) noexcept {
+  clear_failure();
   try {
     return body();
-  } catch (const std::exception& e) {
-    return error_result(e.what());
   } catch (...) {
-    return error_result("unknown error");
+    record_exception();
+    return AviaryBufferResult{{nullptr, 0}, dup_cstr(aviary_last_error())};
   }
 }
 
 /// Runs [body] and returns [fallback] if it throws.
 template <class T, class Body>
 T value_call(T fallback, Body&& body) noexcept {
+  clear_failure();
   try {
     return body();
   } catch (...) {
+    record_exception();
     return fallback;
   }
 }
 
-/// Runs [body] and swallows what it throws.
+/// Runs [body] and records what it throws.
 template <class Body>
 void void_call(Body&& body) noexcept {
+  clear_failure();
   try {
     body();
   } catch (...) {
+    record_exception();
   }
 }
 

@@ -14,6 +14,7 @@
  *
  * Boundary contract (cpp-crypto-engineer): all C++ exceptions are isolated at
  * this boundary and surfaced as error returns; no exception crosses into C.
+ * aviary_last_status tells the kinds of failure apart.
  *
  * Threading contract:
  *  - Every handle (node, chain, chain tree, networked node, light client,
@@ -60,7 +61,11 @@ typedef enum {
    *  fund accounts with transfers instead. */
   AVIARY_ERR_GENESIS_SEALED = 2,
   /** Malformed input (wrong length, null where required, bad encoding). */
-  AVIARY_ERR_BAD_INPUT = 3
+  AVIARY_ERR_BAD_INPUT = 3,
+  /** The record, account, block or peer asked for does not exist. */
+  AVIARY_ERR_NOT_FOUND = 4,
+  /** Out of memory. */
+  AVIARY_ERR_NO_MEMORY = 5
 } AviaryStatus;
 
 /** Heap-allocated byte buffer. data is NULL on error. */
@@ -74,6 +79,17 @@ typedef struct {
   AviaryBuffer buf;
   char*              error;
 } AviaryBufferResult;
+
+/** Why the last call on this thread failed. Every function reports failure in
+ *  its return value (an error string, a null handle, or the value its comment
+ *  names); only then does the status mean anything, and it stays until the next
+ *  call on the same thread. A function that answers no, such as a verification
+ *  of well formed data, did not fail: the status is AVIARY_OK. */
+AVIARY_API AviaryStatus aviary_last_status(void);
+
+/** The reason behind aviary_last_status, or "" when it is AVIARY_OK. Owned by
+ *  the library and valid until the next call on this thread; do not free. */
+AVIARY_API const char* aviary_last_error(void);
 
 /** Initialize the crypto backend. Returns 0 on success, non-zero on failure. */
 AVIARY_API int aviary_init(void);
@@ -205,6 +221,11 @@ AVIARY_API AviaryNode aviary_node_restore(const uint8_t* blob, size_t len);
 AVIARY_API AviaryNode aviary_node_restore_replay(const uint8_t* blob, size_t len);
 /** The encoded finalized block at [height] (1 based); an error when absent. */
 AVIARY_API AviaryBufferResult aviary_node_block_at(AviaryNode node, uint64_t height);
+/** Drop the finalized blocks below [height], but never the newest, and return
+ *  how many. A node keeps every block in memory until this is called. A
+ *  snapshot taken afterwards still restores, but not with
+ *  aviary_node_restore_replay. */
+AVIARY_API uint64_t aviary_node_prune(AviaryNode node, uint64_t height);
 /** Push observer: one JSON object per chain event, delivered synchronously from
  *  inside the node call that produced it. While a hook is set the events are
  *  not buffered for aviary_node_drain_events. A NULL fn removes the hook. */
@@ -550,6 +571,9 @@ AVIARY_API void aviary_credential_gate_revoke_nym(
 AVIARY_API int aviary_credential_gate_note_admission(
     AviaryCredentialGate g, uint32_t epoch, const char* scope, const uint8_t* nym,
     size_t nym_len);
+/** Forget the nyms admitted in epochs before [epoch] and return how many. Call
+ *  it when an epoch ends: a gate otherwise keeps every one of them. */
+AVIARY_API uint64_t aviary_credential_gate_forget_admissions(AviaryCredentialGate g, uint32_t epoch);
 
 /* -- ChainBlueprint + ChainAssembler (composable chains) ----------------------
  *  A chain is a MIXTURE of pluggable components - consensus engine, state

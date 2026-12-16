@@ -47,7 +47,7 @@ AviaryBufferResult aviary_peer_record_sign(uint32_t id, const char* host, uint16
                                            const uint8_t* prekey, size_t prekey_len,
                                            const uint8_t* sig_secret, size_t secret_len) {
   return buffer_call([&] {
-    if (!host || !kem_pk || !sig_pk || !sig_secret) return error_result("null host or key");
+    require(host && kem_pk && sig_pk && sig_secret, "null host or key");
     aviary::p2p::PeerRecord r;
     r.id = id;
     r.host = host;
@@ -63,14 +63,14 @@ AviaryBufferResult aviary_peer_record_sign(uint32_t id, const char* host, uint16
 
 int aviary_peer_record_verify(const uint8_t* record, size_t len) {
   return value_call<int>(0, [&]() -> int {
-    if (!record) return 0;
+    require(record != nullptr, "null argument");
     return aviary::p2p::PeerRecord::decode_all(cbv(record, len)).verify() ? 1 : 0;
   });
 }
 
 AviaryBufferResult aviary_peer_record_fields(const uint8_t* record, size_t len) {
   return buffer_call([&] {
-    if (!record) return error_result("null record");
+    require(record != nullptr, "null record");
     const auto r = aviary::p2p::PeerRecord::decode_all(cbv(record, len));
     return bytes_result(encode_blobs({be(r.id, 4), aviary::Bytes(r.host.begin(), r.host.end()), be(r.port, 2),
                                       r.kem_pk, r.sig_pk, r.prekey, r.signature}));
@@ -85,14 +85,13 @@ AviaryAddressBook aviary_address_book_new(void) {
 
 AviaryAddressBook aviary_address_book_decode(const uint8_t* book, size_t len) {
   return value_call<AviaryAddressBook>(nullptr, [&]() -> AviaryAddressBook {
-    if (!book && len) return nullptr;
     return new aviary::p2p::AddressBook(aviary::p2p::AddressBook::decode(cbv(book, len)));
   });
 }
 
 AviaryBufferResult aviary_address_book_encode(AviaryAddressBook b) {
   return buffer_call([&] {
-    if (!b) return error_result("null address book");
+    require(b != nullptr, "null address book");
     return bytes_result(as_book(b)->encode());
   });
 }
@@ -113,9 +112,9 @@ int64_t aviary_address_book_merge(AviaryAddressBook b, const uint8_t* book, size
 
 AviaryBufferResult aviary_address_book_get(AviaryAddressBook b, uint32_t id) {
   return buffer_call([&] {
-    if (!b) return error_result("null address book");
+    require(b != nullptr, "null address book");
     const auto* r = as_book(b)->get(id);
-    if (!r) return error_result("address book: unknown peer");
+    if (!r) return error_result("address book: unknown peer", AVIARY_ERR_NOT_FOUND);
     return bytes_result(r->encode());
   });
 }
@@ -134,7 +133,7 @@ uint64_t aviary_address_book_size(AviaryAddressBook b) {
 
 AviaryBufferResult aviary_address_book_records(AviaryAddressBook b) {
   return buffer_call([&] {
-    if (!b) return error_result("null address book");
+    require(b != nullptr, "null address book");
     std::vector<aviary::Bytes> parts;
     for (const auto& r : as_book(b)->all()) parts.push_back(r.encode());
     return bytes_result(encode_blobs(parts));
@@ -154,7 +153,7 @@ AviaryBufferResult aviary_noise_identity_generate(void) {
 AviaryNoiseSession aviary_noise_initiate(const uint8_t* identity, size_t identity_len,
                                          const uint8_t* prologue, size_t prologue_len) {
   return value_call<AviaryNoiseSession>(nullptr, [&]() -> AviaryNoiseSession {
-    if (!identity) return nullptr;
+    require(identity != nullptr, "null argument");
     auto [session, msg0] = aviary::p2p::NoiseSession::begin_initiator(
         noise_identity(identity, identity_len), prologue_len ? owned(prologue, prologue_len) : aviary::Bytes{});
     return new NoiseBox{std::move(session), std::move(msg0)};
@@ -165,7 +164,7 @@ AviaryNoiseSession aviary_noise_accept(const uint8_t* identity, size_t identity_
                                        const uint8_t* msg0, size_t msg0_len,
                                        const uint8_t* prologue, size_t prologue_len) {
   return value_call<AviaryNoiseSession>(nullptr, [&]() -> AviaryNoiseSession {
-    if (!identity || !msg0) return nullptr;
+    require(identity && msg0, "null argument");
     auto [session, msg1] = aviary::p2p::NoiseSession::accept_responder(
         noise_identity(identity, identity_len), owned(msg0, msg0_len),
         prologue_len ? owned(prologue, prologue_len) : aviary::Bytes{});
@@ -175,14 +174,14 @@ AviaryNoiseSession aviary_noise_accept(const uint8_t* identity, size_t identity_
 
 AviaryBufferResult aviary_noise_handshake_message(AviaryNoiseSession s) {
   return buffer_call([&] {
-    if (!s) return error_result("null noise session");
+    require(s != nullptr, "null noise session");
     return bytes_result(as_noise(s)->handshake);
   });
 }
 
 AviaryBufferResult aviary_noise_complete_initiator(AviaryNoiseSession s, const uint8_t* msg1, size_t len) {
   return buffer_call([&] {
-    if (!s || !msg1) return error_result("null noise session or message");
+    require(s && msg1, "null noise session or message");
     return bytes_result(as_noise(s)->session.complete_initiator(owned(msg1, len)));
   });
 }
@@ -196,7 +195,7 @@ int aviary_noise_complete_responder(AviaryNoiseSession s, const uint8_t* msg2, s
 
 AviaryBufferResult aviary_noise_identity_proof(AviaryNoiseSession s) {
   return buffer_call([&] {
-    if (!s) return error_result("null noise session");
+    require(s != nullptr, "null noise session");
     return bytes_result(as_noise(s)->session.identity_proof());
   });
 }
@@ -216,35 +215,35 @@ int aviary_noise_open(AviaryNoiseSession s) {
 
 AviaryBufferResult aviary_noise_peer_identity(AviaryNoiseSession s) {
   return buffer_call([&] {
-    if (!s) return error_result("null noise session");
+    require(s != nullptr, "null noise session");
     return bytes_result(as_noise(s)->session.peer_identity());
   });
 }
 
 AviaryBufferResult aviary_noise_peer_static(AviaryNoiseSession s) {
   return buffer_call([&] {
-    if (!s) return error_result("null noise session");
+    require(s != nullptr, "null noise session");
     return bytes_result(as_noise(s)->session.peer_static());
   });
 }
 
 AviaryBufferResult aviary_noise_handshake_hash(AviaryNoiseSession s) {
   return buffer_call([&] {
-    if (!s) return error_result("null noise session");
+    require(s != nullptr, "null noise session");
     const auto h = as_noise(s)->session.handshake_hash(); return bytes_result(aviary::Bytes(h.begin(), h.end()));
   });
 }
 
 AviaryBufferResult aviary_noise_encrypt(AviaryNoiseSession s, const uint8_t* plaintext, size_t len) {
   return buffer_call([&] {
-    if (!s || (!plaintext && len)) return error_result("null noise session or plaintext");
+    require(s && (plaintext || !len), "null noise session or plaintext");
     return bytes_result(as_noise(s)->session.encrypt(len ? owned(plaintext, len) : aviary::Bytes{}));
   });
 }
 
 AviaryBufferResult aviary_noise_decrypt(AviaryNoiseSession s, const uint8_t* record, size_t len) {
   return buffer_call([&] {
-    if (!s || !record) return error_result("null noise session or record");
+    require(s && record, "null noise session or record");
     return bytes_result(as_noise(s)->session.decrypt(owned(record, len)));
   });
 }

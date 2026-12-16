@@ -18,14 +18,14 @@ using namespace aviary::abi;
 
 AviaryBufferResult aviary_chain_tip(AviaryChain c) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     return bytes_result(as_chain(c)->engine->tip().encode());
   });
 }
 
 AviaryBufferResult aviary_chain_snapshot(AviaryChain c) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     ChainBox* box = as_box(c);
     return bytes_result(aviary::node::snapshot_chain(box->genesis_hash, box->chain, box->archive ? &*box->archive : nullptr));
   });
@@ -35,7 +35,7 @@ AviaryChain aviary_chain_restore(const uint8_t* genesis, size_t genesis_len, uin
                                  const uint8_t* bls_pub, size_t pub_len, const uint8_t* bls_sec, size_t sec_len,
                                  const uint8_t* snapshot, size_t snapshot_len) {
   return value_call<AviaryChain>(nullptr, [&]() -> AviaryChain {
-    if (!genesis || !snapshot) return nullptr;
+    require(genesis && snapshot, "null argument");
     aviary::GenesisSpec g = aviary::GenesisSpec::decode_all(cbv(genesis, genesis_len));
     aviary::crypto::KeyPair key{owned(bls_pub, pub_len),
                                 owned(bls_sec, sec_len)};
@@ -48,24 +48,23 @@ AviaryChain aviary_chain_restore(const uint8_t* genesis, size_t genesis_len, uin
 
 AviaryBufferResult aviary_chain_snapshot_error(const uint8_t* genesis, size_t genesis_len,
                                                const uint8_t* snapshot, size_t snapshot_len) {
-  std::string reason;
-  try {
-    if (!genesis || !snapshot) throw std::invalid_argument("null genesis or snapshot");
-    aviary::GenesisSpec g = aviary::GenesisSpec::decode_all(cbv(genesis, genesis_len));
-    (void)aviary::node::restore_chain(g, 0, aviary::crypto::KeyPair{}, cbv(snapshot, snapshot_len));
-  } catch (const std::exception& e) {
-    reason = e.what();
-    if (reason.empty()) reason = "rejected";
-  } catch (...) {
-    reason = "rejected";
-  }
-  return bytes_result(reinterpret_cast<const std::uint8_t*>(reason.data()), reason.size());
+  return buffer_call([&] {
+    try {
+      require(genesis && snapshot, "null genesis or snapshot");
+      aviary::GenesisSpec g = aviary::GenesisSpec::decode_all(cbv(genesis, genesis_len));
+      (void)aviary::node::restore_chain(g, 0, aviary::crypto::KeyPair{}, cbv(snapshot, snapshot_len));
+      return string_result("");
+    } catch (const std::exception& e) {
+      const std::string reason = e.what();
+      return string_result(reason.empty() ? "rejected" : reason);
+    }
+  });
 }
 
 int aviary_chain_archive_enable(AviaryChain c) {
   return value_call<int>(0, [&]() -> int {
-    if (!c) return 0;
-    if (!dynamic_cast<aviary::consensus::BftEngine*>(as_chain(c)->engine.get())) return 0;
+    require(c != nullptr, "null argument");
+    if (!dynamic_cast<aviary::consensus::BftEngine*>(as_chain(c)->engine.get())) return refuse(0, "chain: engine is not BFT");
     if (!as_box(c)->archive) as_box(c)->archive.emplace();
     return 1;
   });
@@ -73,7 +72,7 @@ int aviary_chain_archive_enable(AviaryChain c) {
 
 int aviary_chain_archive_range(AviaryChain c, uint64_t* first, uint64_t* last) {
   return value_call<int>(0, [&]() -> int {
-    if (!c || !first || !last) return 0;
+    require(c && first && last, "null argument");
     const std::optional<aviary::BlockStore>& archive = as_box(c)->archive;
     if (!archive || archive->empty()) return 0;
     *first = archive->first_height();
@@ -84,7 +83,7 @@ int aviary_chain_archive_range(AviaryChain c, uint64_t* first, uint64_t* last) {
 
 AviaryBufferResult aviary_chain_archived_block(AviaryChain c, uint64_t height) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     const std::optional<aviary::BlockStore>& archive = as_box(c)->archive;
     if (!archive) return error_result("chain: the archive is not enabled");
     return bytes_result(archive->by_height(height).block.encode());
@@ -93,7 +92,7 @@ AviaryBufferResult aviary_chain_archived_block(AviaryChain c, uint64_t height) {
 
 AviaryBufferResult aviary_chain_archived_certificate(AviaryChain c, uint64_t height) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     const std::optional<aviary::BlockStore>& archive = as_box(c)->archive;
     if (!archive) return error_result("chain: the archive is not enabled");
     return bytes_result(archive->by_height(height).commit.encode());
@@ -102,7 +101,7 @@ AviaryBufferResult aviary_chain_archived_certificate(AviaryChain c, uint64_t hei
 
 uint64_t aviary_chain_archive_prune(AviaryChain c, uint64_t height) {
   return value_call<uint64_t>(0, [&]() -> uint64_t {
-    if (!c || !as_box(c)->archive) return 0;
+    if (!as_box(c)->archive) return 0;
     return static_cast<uint64_t>(as_box(c)->archive->prune_below(height));
   });
 }

@@ -1,10 +1,14 @@
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <new>
+#include <stdexcept>
 #include <string>
 
 #include "abi.hpp"
 #include "aviary/consensus.hpp"
 #include "aviary/crypto.hpp"
+#include "aviary/node/demo_node.hpp"
 #include "aviary/proofs.hpp"
 #include "aviary/secret.hpp"
 #include "aviary/types.hpp"
@@ -17,6 +21,54 @@
 #endif
 
 using namespace aviary::abi;
+
+namespace {
+
+/// Plain memory, so a thread needs no cleanup for it when it ends.
+struct Failure {
+  AviaryStatus status = AVIARY_OK;
+  char message[256] = "";
+};
+thread_local Failure last_failure;
+
+}  // namespace
+
+namespace aviary::abi {
+
+void clear_failure() noexcept {
+  last_failure.status = AVIARY_OK;
+  last_failure.message[0] = '\0';
+}
+
+void record_failure(AviaryStatus status, const char* message) noexcept {
+  last_failure.status = status;
+  std::strncpy(last_failure.message, message, sizeof last_failure.message - 1);
+}
+
+void record_exception() noexcept {
+  try {
+    throw;
+  } catch (const node::GenesisSealedError& e) {
+    record_failure(AVIARY_ERR_GENESIS_SEALED, e.what());
+  } catch (const codec::CodecError& e) {
+    record_failure(AVIARY_ERR_BAD_INPUT, e.what());
+  } catch (const std::invalid_argument& e) {
+    record_failure(AVIARY_ERR_BAD_INPUT, e.what());
+  } catch (const std::out_of_range& e) {
+    record_failure(AVIARY_ERR_NOT_FOUND, e.what());
+  } catch (const std::bad_alloc&) {
+    record_failure(AVIARY_ERR_NO_MEMORY, "out of memory");
+  } catch (const std::exception& e) {
+    record_failure(AVIARY_ERR, e.what());
+  } catch (...) {
+    record_failure(AVIARY_ERR, "unknown error");
+  }
+}
+
+}  // namespace aviary::abi
+
+AviaryStatus aviary_last_status(void) { return last_failure.status; }
+const char* aviary_last_error(void) { return last_failure.message; }
 
 int aviary_init(void) {
   return value_call<int>(1, [&]() -> int {

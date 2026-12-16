@@ -3,6 +3,7 @@
 
 #include <map>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 
 #include "aviary/bft_engine.hpp"
@@ -18,6 +19,7 @@ struct Registries {
   std::map<std::string, EngineEntry> engines;
   std::map<std::string, StateFactory> states;
   std::map<std::string, ProposerFactory> proposers;
+  std::set<std::string> builtin_engines, builtin_states, builtin_proposers;
 };
 Registries& regs() {
   static Registries r;
@@ -88,21 +90,33 @@ void register_builtins_locked(Registries& r) {
   };
 }
 
+template <class M>
+std::vector<std::string> keys(const M& m) {
+  std::vector<std::string> out;
+  for (const auto& [k, v] : m) out.push_back(k);
+  return out;
+}
+
 Registries& ready() {
   Registries& r = regs();
   static std::once_flag once;
   std::call_once(once, [&] {
     std::lock_guard<std::mutex> lk(r.mu);
     register_builtins_locked(r);
+    const auto ids = [](const auto& components) {
+      const std::vector<std::string> names = keys(components);
+      return std::set<std::string>(names.begin(), names.end());
+    };
+    r.builtin_engines = ids(r.engines);
+    r.builtin_states = ids(r.states);
+    r.builtin_proposers = ids(r.proposers);
   });
   return r;
 }
 
-template <class M>
-std::vector<std::string> keys(const M& m) {
-  std::vector<std::string> out;
-  for (const auto& [k, v] : m) out.push_back(k);
-  return out;
+/// An id names the same rules on every node, so the shipped ones stay as they are.
+void require_free(const std::set<std::string>& builtin, const std::string& id) {
+  if (builtin.contains(id)) throw std::invalid_argument("chain-assembler: '" + id + "' is a built-in component");
 }
 
 }  // namespace
@@ -113,16 +127,19 @@ void ComponentRegistry::register_engine(const std::string& id, EngineFactory mak
                                         bool grind_proof) {
   Registries& r = ready();
   std::lock_guard<std::mutex> lk(r.mu);
+  require_free(r.builtin_engines, id);
   r.engines[id] = EngineEntry{std::move(make), grind_proof};
 }
 void ComponentRegistry::register_state(const std::string& id, StateFactory make) {
   Registries& r = ready();
   std::lock_guard<std::mutex> lk(r.mu);
+  require_free(r.builtin_states, id);
   r.states[id] = std::move(make);
 }
 void ComponentRegistry::register_proposer(const std::string& id, ProposerFactory make) {
   Registries& r = ready();
   std::lock_guard<std::mutex> lk(r.mu);
+  require_free(r.builtin_proposers, id);
   r.proposers[id] = std::move(make);
 }
 std::vector<std::string> ComponentRegistry::engine_ids() {

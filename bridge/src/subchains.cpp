@@ -25,7 +25,7 @@ AviaryBufferResult aviary_child_registration_encode(
     uint64_t chain_id, const uint8_t* genesis_header, size_t header_len, const uint8_t* validator_pks,
     const uint64_t* validator_powers, size_t validator_count, uint8_t child_max_depth) {
   return buffer_call([&] {
-    if (validator_count > 0 && (!validator_pks || !validator_powers)) return error_result("registration: null validators");
+    if (validator_count > 0 && (!validator_pks || !validator_powers)) return error_result("registration: null validators", AVIARY_ERR_BAD_INPUT);
     aviary::ChildRegistration c;
     c.chain_id = chain_id;
     c.genesis_header = aviary::BlockHeader::decode_all(cbv(genesis_header, header_len));
@@ -74,7 +74,7 @@ AviaryBufferResult aviary_genesis_commit_parent_binding(const uint8_t* genesis, 
                                                                     uint64_t parent_chain_id,
                                                                     const uint8_t* parent_genesis_hash) {
   return buffer_call([&] {
-    if (!parent_genesis_hash) return error_result("binding: null parent genesis hash");
+    if (!parent_genesis_hash) return error_result("binding: null parent genesis hash", AVIARY_ERR_BAD_INPUT);
     aviary::GenesisSpec g = aviary::GenesisSpec::decode_all(cbv(genesis, genesis_len));
     aviary::ParentBinding{parent_chain_id, to_hash32(parent_genesis_hash)}.commit_to(g);
     return bytes_result(g.encode());
@@ -117,14 +117,14 @@ AviaryBufferResult aviary_anchor_encode(uint64_t child_chain_id, const uint8_t* 
 AviaryBufferResult aviary_chain_propose_anchored(AviaryChain c, uint64_t timestamp,
                                                              const uint8_t* anchors, size_t anchors_len) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     return bytes_result(as_chain(c)->engine->propose_anchored(as_box(c)->pending, timestamp, decode_anchors(cbv(anchors, anchors_len))).encode());
   });
 }
 
 AviaryBufferResult aviary_chain_certify(AviaryChain c, const uint8_t* block, size_t block_len) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     auto* bft = dynamic_cast<aviary::consensus::BftEngine*>(as_chain(c)->engine.get());
     if (!bft) return error_result("chain: engine is not BFT (only BFT blocks carry commit certificates)");
     aviary::Block b = aviary::Block::decode_all(cbv(block, block_len));

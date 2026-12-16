@@ -45,9 +45,9 @@ AviaryBufferResult aviary_keystore_reveal(AviaryKeyStore ks,
 
 AviaryBufferResult aviary_keystore_public_key(AviaryKeyStore ks, const uint8_t* address) {
   return buffer_call([&] {
-    if (!ks || !address) return error_result("null keystore or address");
+    require(ks && address, "null keystore or address");
     const aviary::Bytes pk = as_ks(ks)->public_key(to_hash32(address));
-    if (pk.empty()) return error_result("keystore: unknown account");
+    if (pk.empty()) return error_result("keystore: unknown account", AVIARY_ERR_NOT_FOUND);
     return bytes_result(pk);
   });
 }
@@ -58,7 +58,7 @@ int aviary_keystore_has(AviaryKeyStore ks, const uint8_t* address) {
 }
 AviaryBufferResult aviary_keystore_addresses(AviaryKeyStore ks) {
   return buffer_call([&] {
-    if (!ks) return error_result("null keystore");
+    require(ks != nullptr, "null keystore");
     aviary::codec::CodecWriter w;
     w.write_list(as_ks(ks)->addresses(), [](aviary::codec::CodecWriter& ww, const aviary::crypto::Hash& h) {
       ww.write_bytes(cbv(h.data(), h.size()));
@@ -75,7 +75,7 @@ AviaryBufferResult aviary_keystore_sign_transfer(AviaryKeyStore ks, uint64_t cha
                                                  const uint8_t* from, const uint8_t* to,
                                                  uint64_t amount, uint64_t nonce, uint64_t fee) {
   return buffer_call([&] {
-    if (!ks || !from || !to) return error_result("null keystore or address");
+    require(ks && from && to, "null keystore or address");
     return bytes_result(aviary::custody::sign_transfer(*as_ks(ks), to_hash32(from), to_hash32(to),
                                                        static_cast<aviary::codec::u128>(amount), nonce,
                                                        static_cast<aviary::codec::u128>(fee), chain_id).encode());

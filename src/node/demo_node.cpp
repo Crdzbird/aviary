@@ -158,6 +158,10 @@ constexpr std::uint8_t kSnapshotMagic[4] = {'A', 'V', 'S', 'N'};
 constexpr std::uint8_t kSnapshotVersion = 2;
 }  // namespace
 
+std::size_t DemoNode::prune(std::uint64_t height) {
+  return archive_.empty() ? 0 : archive_.prune_below(std::min(height, archive_.tip_height()));
+}
+
 Bytes DemoNode::snapshot() const {
   codec::CodecWriter w;
   for (std::uint8_t b : kSnapshotMagic) w.write_u8(b);
@@ -208,6 +212,7 @@ std::unique_ptr<DemoNode> DemoNode::restore(codec::ByteView bytes, bool replay) 
     node->log_.clear();
     return node;
   }
+  if (archive.first_height() != 1) throw std::runtime_error("demo_node: cannot replay, earlier blocks were pruned");
   node->ensure_started();
   for (std::uint64_t h = 1; h <= archive.tip_height(); ++h) {
     const StoredBlock& sb = archive.by_height(h);

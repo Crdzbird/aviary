@@ -56,7 +56,7 @@ AviaryBufferResult aviary_registry_ids(uint8_t kind) {
       case 0: return bytes_result(encode_ids(R::engine_ids()));
       case 1: return bytes_result(encode_ids(R::state_ids()));
       case 2: return bytes_result(encode_ids(R::proposer_ids()));
-      default: return error_result("registry: unknown kind (0 engines, 1 states, 2 proposers)");
+      default: return error_result("registry: unknown kind (0 engines, 1 states, 2 proposers)", AVIARY_ERR_BAD_INPUT);
     }
   });
 }
@@ -78,7 +78,7 @@ AviaryBufferResult aviary_genesis_build(uint64_t chain_id, uint64_t timestamp,
     if (state_model == 0) g.state_model = aviary::StateModel::kAccount;
     else if (state_model == 1) g.state_model = aviary::StateModel::kUtxo;
     else if (state_model == 2) g.state_model = aviary::StateModel::kRecord;
-    else return error_result("genesis: state_model must be 0 (account), 1 (utxo) or 2 (record)");
+    else return error_result("genesis: state_model must be 0 (account), 1 (utxo) or 2 (record)", AVIARY_ERR_BAD_INPUT);
     for (size_t i = 0; i < account_count; ++i) {
       aviary::crypto::Hash a = to_hash32(account_addrs + 32 * i);
       if (state_model == 0) g.accounts.push_back({a, account_balances[i]});
@@ -93,7 +93,7 @@ AviaryBufferResult aviary_genesis_build(uint64_t chain_id, uint64_t timestamp,
       case 1: aviary::AssuranceProfile::standard().apply_to(g); break;
       case 2: aviary::AssuranceProfile::hardened().apply_to(g); break;
       case 3: aviary::AssuranceProfile::fortress().apply_to(g); break;
-      default: return error_result("genesis: assurance_level must be 1, 2 or 3");
+      default: return error_result("genesis: assurance_level must be 1, 2 or 3", AVIARY_ERR_BAD_INPUT);
     }
     return bytes_result(g.encode());
   });
@@ -137,13 +137,12 @@ uint64_t aviary_chain_height(AviaryChain c) {
 
 AviaryBufferResult aviary_chain_blueprint(AviaryChain c) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     return bytes_result(as_chain(c)->blueprint.encode());
   });
 }
 
 AviaryBufferResult aviary_chain_propose(AviaryChain c, uint64_t timestamp) {
-  if (!c) return error_result("null chain");
   return buffer_call([&] {
     return bytes_result(as_chain(c)->engine->propose(as_box(c)->pending, timestamp).encode());
   });
@@ -152,7 +151,7 @@ AviaryBufferResult aviary_chain_propose(AviaryChain c, uint64_t timestamp) {
 AviaryBufferResult aviary_chain_seal(AviaryChain c, const uint8_t* block,
                                                  size_t block_len) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     aviary::Block b = aviary::Block::decode_all(cbv(block, block_len));
     auto* e = as_chain(c)->engine.get();
     if (auto* pos = dynamic_cast<aviary::consensus::PosEngine*>(e)) return bytes_result(pos->seal(b));
@@ -165,7 +164,7 @@ AviaryBufferResult aviary_chain_seal(AviaryChain c, const uint8_t* block,
 AviaryBufferResult aviary_chain_mine(AviaryChain c, const uint8_t* block,
                                                  size_t block_len) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     auto* pow = dynamic_cast<aviary::consensus::PowEngine*>(as_chain(c)->engine.get());
     if (!pow) return error_result("chain: engine is not proof-of-work");
     aviary::Block b = aviary::Block::decode_all(cbv(block, block_len));
@@ -176,32 +175,31 @@ AviaryBufferResult aviary_chain_mine(AviaryChain c, const uint8_t* block,
 
 int aviary_chain_submit(AviaryChain c, const uint8_t* block, size_t block_len,
                               const uint8_t* justification, size_t justification_len) {
-  if (!c) return 0;
   return value_call<int>(0, [&]() -> int {
     const aviary::Block b = aviary::Block::decode_all(cbv(block, block_len));
     const aviary::crypto::ByteView proof = cbv(justification, justification_len);
-    const bool ok = as_chain(c)->engine->submit(b, proof).ok;
-    if (ok) as_box(c)->keep(b, proof);
-    void_call([&] { as_box(c)->report(b, ok); });
-    return ok ? 1 : 0;
+    const aviary::BlockError verdict = as_chain(c)->engine->submit(b, proof);
+    if (verdict.ok) as_box(c)->keep(b, proof);
+    void_call([&] { as_box(c)->report(b, verdict.ok); });
+    clear_failure();
+    return verdict.ok ? 1 : refuse(0, verdict.error);
   });
 }
 AviaryBufferResult aviary_chain_drain_events(AviaryChain c) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     return string_result(as_box(c)->log->drain_json());
   });
 }
 void aviary_chain_set_event_hook(AviaryChain c, AviaryEventFn fn, void* ctx) {
   void_call([&] {
-    if (!c) return;
     if (!fn) { as_box(c)->log->set_hook(nullptr); return; }
     as_box(c)->log->set_hook([fn, ctx](const std::string& json) { fn(ctx, json.data(), json.size()); });
   });
 }
 AviaryBufferResult aviary_chain_metrics(AviaryChain c) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     as_box(c)->metrics.gauge("aviary_chain_height", "current finalized height")
         .set(static_cast<std::int64_t>(as_chain(c)->engine->height()));
     as_box(c)->log->report(as_box(c)->metrics);

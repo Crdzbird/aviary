@@ -46,7 +46,7 @@ uint64_t aviary_chain_chain_id(AviaryChain c) {
 
 AviaryBufferResult aviary_chain_state_root(AviaryChain c) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     const aviary::Hash r = as_chain(c)->engine->ledger().state().state_root();
     return bytes_result(aviary::Bytes(r.begin(), r.end()));
   });
@@ -54,7 +54,7 @@ AviaryBufferResult aviary_chain_state_root(AviaryChain c) {
 
 AviaryBufferResult aviary_address_of(const uint8_t* public_key, size_t public_key_len) {
   return buffer_call([&] {
-    if (!public_key || public_key_len == 0) return error_result("empty public key");
+    if (!public_key || public_key_len == 0) return error_result("empty public key", AVIARY_ERR_BAD_INPUT);
     const aviary::Hash a = aviary::crypto::address_of(cbv(public_key, public_key_len));
     return bytes_result(aviary::Bytes(a.begin(), a.end()));
   });
@@ -63,7 +63,7 @@ AviaryBufferResult aviary_address_of(const uint8_t* public_key, size_t public_ke
 AviaryBufferResult aviary_record_write_encode(uint64_t nonce, const uint8_t* key, uint8_t op,
                                               const uint8_t* value, size_t value_len) {
   return buffer_call([&] {
-    if (!key) return error_result("null key");
+    require(key != nullptr, "null key");
     return bytes_result(aviary::RecordStateMachine::encode_write(record_write(nonce, key, op, value, value_len)));
   });
 }
@@ -72,8 +72,8 @@ AviaryBufferResult aviary_record_tx_sign(uint64_t chain_id, uint64_t nonce, cons
                                          const uint8_t* value, size_t value_len, const uint8_t* secret,
                                          size_t secret_len) {
   return buffer_call([&] {
-    if (!key || !secret) return error_result("null key or secret");
-    if (secret_len != 64) return error_result("ed25519 secret must be 64 bytes (seed || public)");
+    require(key && secret, "null key or secret");
+    if (secret_len != 64) return error_result("ed25519 secret must be 64 bytes (seed || public)", AVIARY_ERR_BAD_INPUT);
     aviary::crypto::KeyPair kp;
     kp.secret_key = owned(secret, 64);
     const aviary::WipeGuard wipe_secret(kp.secret_key);
@@ -89,7 +89,7 @@ AviaryBufferResult aviary_record_tx_sign(uint64_t chain_id, uint64_t nonce, cons
 
 AviaryBufferResult aviary_chain_add_tx(AviaryChain c, const uint8_t* tx, size_t tx_len) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     aviary::Transaction t = aviary::Transaction::decode_all(cbv(tx, tx_len));
     const aviary::Ledger& ledger = as_chain(c)->engine->ledger();
     if (t.chain_id != ledger.spec().chain_id) return error_result("chain: transaction is for another chain");
@@ -113,20 +113,20 @@ uint64_t aviary_chain_pending_count(AviaryChain c) {
 
 AviaryBufferResult aviary_chain_record(AviaryChain c, const uint8_t* key) {
   return buffer_call([&] {
-    if (!c || !key) return error_result("null chain or key");
+    require(c && key, "null chain or key");
     const auto* rs = as_records(c);
     if (!rs) return error_result("chain: not a record-model chain");
     const auto* rec = rs->record(to_hash32(key));
-    if (!rec) return error_result("chain: no such record");
+    if (!rec) return error_result("chain: no such record", AVIARY_ERR_NOT_FOUND);
     return bytes_result(record_bytes(nullptr, rec->owner, rec->version, rec->value));
   });
 }
 
 uint64_t aviary_chain_record_nonce(AviaryChain c, const uint8_t* address) {
   return value_call<uint64_t>(0, [&]() -> uint64_t {
-    if (!c || !address) return 0;
+    require(c && address, "null argument");
     const auto* rs = as_records(c);
-    if (!rs) return 0;
+    if (!rs) return refuse(0, "chain: not a record-model chain");
     const auto* srs = as_box(c)->staged
         ? dynamic_cast<const aviary::RecordStateMachine*>(as_box(c)->staged.get()) : nullptr;
     return (srs ? srs : rs)->nonce(to_hash32(address));
@@ -135,7 +135,7 @@ uint64_t aviary_chain_record_nonce(AviaryChain c, const uint8_t* address) {
 
 AviaryBufferResult aviary_chain_prove_record(AviaryChain c, const uint8_t* key) {
   return buffer_call([&] {
-    if (!c || !key) return error_result("null chain or key");
+    require(c && key, "null chain or key");
     const auto* rs = as_records(c);
     if (!rs) return error_result("chain: not a record-model chain");
     return bytes_result(rs->prove_record(to_hash32(key)).encode());
@@ -155,7 +155,7 @@ AviaryBufferResult aviary_keystore_sign_record(AviaryKeyStore ks, uint64_t chain
                                                uint64_t nonce, const uint8_t* key, uint8_t op,
                                                const uint8_t* value, size_t value_len) {
   return buffer_call([&] {
-    if (!ks || !from || !key) return error_result("null key store, author or key");
+    require(ks && from && key, "null key store, author or key");
     aviary::Bytes v = value_len ? owned(value, value_len) : aviary::Bytes{};
     return bytes_result(aviary::custody::sign_record(*as_ks(ks), to_hash32(from), chain_id, nonce,
                                                      to_hash32(key), op, v).encode());
@@ -167,7 +167,7 @@ AviaryBufferResult aviary_record_tx_sign_hybrid(uint64_t chain_id, uint64_t nonc
                                                 const uint8_t* public_key, size_t public_len,
                                                 const uint8_t* secret, size_t secret_len) {
   return buffer_call([&] {
-    if (!key || !public_key || !secret || public_len == 0 || secret_len == 0) return error_result("null key or hybrid key pair");
+    require(key && public_key && secret && public_len != 0 && secret_len != 0, "null key or hybrid key pair");
     aviary::crypto::KeyPair kp{owned(public_key, public_len), owned(secret, secret_len)};
     const aviary::WipeGuard wipe_secret(kp.secret_key);
     aviary::Transaction tx;

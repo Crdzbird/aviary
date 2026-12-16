@@ -217,6 +217,10 @@ class CredentialGate {
   /// refuses). Mutating; call once per accepted session.
   bool note_admission(std::uint32_t epoch, std::string_view scope, crypto::ByteView nym);
 
+  /// Forgets the nyms admitted in epochs before [epoch] and returns how many
+  /// there were. Call it when an epoch ends: a gate otherwise keeps every one.
+  std::size_t forget_admissions_before(std::uint32_t epoch);
+
   /// Bulk revocation: refuse every credential from [epoch] (section 6.1).
   void revoke_issuer_epoch(std::uint32_t epoch) { revoked_epochs_.insert(epoch); }
   bool issuer_epoch_revoked(std::uint32_t epoch) const { return revoked_epochs_.count(epoch) != 0; }

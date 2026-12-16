@@ -35,7 +35,7 @@ AviaryLightClient aviary_light_client_new(uint64_t chain_id, const uint8_t* vali
 int aviary_light_client_accept(AviaryLightClient lc, const uint8_t* header, size_t header_len,
                                      const uint8_t* certificate, size_t certificate_len) {
   return value_call<int>(0, [&]() -> int {
-    if (!lc) return 0;
+    require(lc != nullptr, "null argument");
     return as_lc(lc)->accept(aviary::BlockHeader::decode_all(cbv(header, header_len)),
                              aviary::consensus::CommitCertificate::decode_all(cbv(certificate, certificate_len))).ok ? 1 : 0;
   });
@@ -45,7 +45,7 @@ int aviary_light_client_accept_skipping(AviaryLightClient lc, const uint8_t* hea
                                               const uint8_t* certificate, size_t certificate_len,
                                               const uint8_t* validators, size_t validators_len) {
   return value_call<int>(0, [&]() -> int {
-    if (!lc) return 0;
+    require(lc != nullptr, "null argument");
     aviary::client::LightClient::Result r = as_lc(lc)->accept_skipping(
         aviary::BlockHeader::decode_all(cbv(header, header_len)),
         aviary::consensus::CommitCertificate::decode_all(cbv(certificate, certificate_len)),
@@ -63,14 +63,14 @@ uint64_t aviary_light_client_height(AviaryLightClient lc) {
 
 AviaryBufferResult aviary_light_client_tip(AviaryLightClient lc) {
   return buffer_call([&] {
-    if (!lc) return error_result("null light client");
+    require(lc != nullptr, "null light client");
     return bytes_result(as_lc(lc)->tip().encode());
   });
 }
 
 AviaryBufferResult aviary_light_client_validators(AviaryLightClient lc) {
   return buffer_call([&] {
-    if (!lc) return error_result("null light client");
+    require(lc != nullptr, "null light client");
     return bytes_result(as_lc(lc)->validators().encode());
   });
 }
@@ -90,9 +90,9 @@ void aviary_light_client_free(AviaryLightClient lc) { delete static_cast<aviary:
 int aviary_chain_schedule_validators(AviaryChain c, const uint8_t* validator_pks,
                                            const uint64_t* validator_powers, size_t validator_count) {
   return value_call<int>(0, [&]() -> int {
-    if (!c || !validator_pks || !validator_powers || validator_count == 0) return 0;
+    require(c && validator_pks && validator_powers && validator_count != 0, "null chain or empty validator set");
     auto* bft = dynamic_cast<aviary::consensus::BftEngine*>(as_chain(c)->engine.get());
-    if (!bft) return 0;
+    if (!bft) return refuse(0, "chain: engine is not BFT");
     std::vector<aviary::consensus::Validator> vs;
     for (size_t i = 0; i < validator_count; ++i)
       vs.push_back(aviary::consensus::Validator{
@@ -104,7 +104,7 @@ int aviary_chain_schedule_validators(AviaryChain c, const uint8_t* validator_pks
 
 AviaryBufferResult aviary_chain_validators(AviaryChain c) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     auto* bft = dynamic_cast<aviary::consensus::BftEngine*>(as_chain(c)->engine.get());
     if (!bft) return error_result("chain: engine is not BFT");
     return bytes_result(bft->validators().encode());
@@ -113,19 +113,19 @@ AviaryBufferResult aviary_chain_validators(AviaryChain c) {
 
 AviaryBufferResult aviary_chain_child_tip(AviaryChain c, uint64_t child_chain_id) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     const aviary::SubchainRegistry* reg = as_chain(c)->engine->ledger().subchains();
     const aviary::DynamicSubchainRegistry* dyn = as_chain(c)->engine->ledger().dynamic_subchains();
     if (!reg && !dyn) return error_result("chain: not a parent (no subchain policy)");
     const aviary::BlockHeader* tip = reg ? reg->tip_of(child_chain_id) : dyn->tip_of(child_chain_id);
-    if (!tip) return error_result("chain: child not registered");
+    if (!tip) return error_result("chain: child not registered", AVIARY_ERR_NOT_FOUND);
     return bytes_result(tip->encode());
   });
 }
 
 AviaryBufferResult aviary_chain_subchain_hop(AviaryChain c, uint64_t child_chain_id) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     const aviary::SubchainRegistry* reg = as_chain(c)->engine->ledger().subchains();
     if (!reg && as_chain(c)->engine->ledger().dynamic_subchains())
       return error_result("chain: a dynamic parent proves a child with aviary_chain_child_proof");
@@ -136,7 +136,7 @@ AviaryBufferResult aviary_chain_subchain_hop(AviaryChain c, uint64_t child_chain
 
 AviaryBufferResult aviary_chain_prove_account(AviaryChain c, const uint8_t* address) {
   return buffer_call([&] {
-    if (!c) return error_result("null chain");
+    require(c != nullptr, "null chain");
     auto* acc = dynamic_cast<const aviary::AccountStateMachine*>(&as_chain(c)->engine->ledger().state());
     if (!acc) return error_result("chain: not an account-model chain");
     return bytes_result(acc->prove_account(to_hash32(address)).encode());
@@ -156,7 +156,7 @@ AviaryBufferResult aviary_subchain_proof_encode(const uint8_t* hops, size_t hops
 
 int aviary_subchain_proof_verify(const uint8_t* parent_subchain_root, const uint8_t* proof, size_t proof_len) {
   return value_call<int>(0, [&]() -> int {
-    if (!parent_subchain_root || !proof) return 0;
+    require(parent_subchain_root && proof, "null argument");
     return aviary::verify_subchain_proof(to_hash32(parent_subchain_root),
                                                aviary::SubchainProof::decode_all(cbv(proof, proof_len))) ? 1 : 0;
   });

@@ -12,7 +12,7 @@ using namespace aviary::abi;
 int aviary_registry_add_engine(const char* id, AviaryJustifyFn justify,
                                      AviaryVerifyFn verify, void* ctx, int grind_proof) {
   return value_call<int>(0, [&]() -> int {
-    if (!id || !*id || !justify || !verify) return 0;
+    require(id && *id && justify && verify, "null engine id or callback");
     aviary::node::register_foreign_engine(
         id,
         [justify, ctx](const aviary::Block& b) -> aviary::crypto::Bytes {
@@ -35,7 +35,7 @@ int aviary_registry_add_engine(const char* id, AviaryJustifyFn justify,
 
 int aviary_registry_add_proposer(const char* id, AviaryProposerFn fn, void* ctx) {
   return value_call<int>(0, [&]() -> int {
-    if (!id || !*id || !fn) return 0;
+    require(id && *id && fn, "null proposer id or callback");
     aviary::node::register_foreign_proposer(
         id, [fn, ctx](std::uint64_t height, std::uint32_t n) { return fn(ctx, height, n); });
     return 1;
