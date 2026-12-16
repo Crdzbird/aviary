@@ -147,7 +147,7 @@ for plugin in aviary aviary_lite; do
   assemble "$BINDINGS/$plugin/ios/$plugin" iphoneos iphonesimulator
   assemble "$BINDINGS/$plugin/macos/$plugin" macosx
 done
-assemble "$BINDINGS/swift/Vendor" iphoneos iphonesimulator macosx
+bash "$ROOT/scripts/apple/stage_swift.sh"
 
 stage_dylib() {
   local dylib="$BINDINGS/dart/native/$2/libaviary_c.dylib"

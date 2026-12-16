@@ -98,11 +98,12 @@ bindings pin.
 
 ## Develop
 
-Inside this repository the manifest uses the engine you built when
-`AVIARY_LOCAL_XCFRAMEWORKS` is set:
+Inside this repository the manifest uses the engines the Flutter plugin carries
+when `AVIARY_LOCAL_XCFRAMEWORKS` is set (`scripts/apple/build_engine.sh` rebuilds
+them):
 
 ```bash
-bash scripts/apple/build_engine.sh
+bash scripts/apple/stage_swift.sh
 AVIARY_LOCAL_XCFRAMEWORKS=1 swift run AviaryDemo
 ```
 
