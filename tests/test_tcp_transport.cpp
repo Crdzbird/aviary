@@ -60,6 +60,8 @@ std::vector<std::unique_ptr<NetworkedNode>> build_nodes(std::uint32_t n, const H
 
 // Run a fully-connected mesh, one reactor thread per node. secure[i] (if present)
 // encrypts + authenticates node i's links. Returns per-node committed flags.
+// Ports stay below 32768: Linux hands out the ones above to outgoing connections,
+// and one of those still closing makes the listener fail.
 std::vector<char> run_mesh(std::vector<std::unique_ptr<NetworkedNode>>& nodes, std::uint16_t base_port,
                            const std::vector<SecureConfig>* secure) {
   const std::uint32_t n = static_cast<std::uint32_t>(nodes.size());
@@ -91,7 +93,7 @@ int main() {
   std::printf("== BFT over PLAINTEXT TCP: %u validators, fully-connected loopback mesh ==\n", n);
   {
     auto nodes = build_nodes(n, alice_addr, vset);
-    auto committed = run_mesh(nodes, 47610, /*secure=*/nullptr);
+    auto committed = run_mesh(nodes, 17610, /*secure=*/nullptr);
     for (std::uint32_t i = 0; i < n; ++i) {
       CHECK_MSG(committed[i] == 1, "validator committed a block over TCP");
       CHECK(nodes[i]->ledger().tip().height == 1);
@@ -119,7 +121,7 @@ int main() {
       }
     }
     auto nodes = build_nodes(n, alice_addr, vset);
-    auto committed = run_mesh(nodes, 47630, &cfgs);
+    auto committed = run_mesh(nodes, 17630, &cfgs);
     for (std::uint32_t i = 0; i < n; ++i) {
       CHECK_MSG(committed[i] == 1, "validator committed over the encrypted channel");
     }
@@ -147,7 +149,7 @@ int main() {
       }
     }
     auto nodes = build_nodes(n, alice_addr, vset);
-    auto committed = run_mesh(nodes, 47690, &cfgs);
+    auto committed = run_mesh(nodes, 17690, &cfgs);
     for (std::uint32_t i = 0; i < n; ++i)
       CHECK_MSG(committed[i] == 1, "validator committed over the ratcheted channel");
     const Hash tip = nodes[0]->ledger().tip().hash();
@@ -168,7 +170,7 @@ int main() {
         if (j != i) cfgs[i].peer_sig_pk[j] = ids[j].sig.public_key;
     }
     auto nodes = build_nodes(n, alice_addr, vset);
-    auto committed = run_mesh(nodes, 47700, &cfgs);
+    auto committed = run_mesh(nodes, 17700, &cfgs);
     for (std::uint32_t i = 0; i < n; ++i)
       CHECK_MSG(committed[i] == 1, "validator committed over the Noise XX channel");
     const Hash tip = nodes[0]->ledger().tip().hash();
@@ -189,7 +191,7 @@ int main() {
         if (j != i) cfgs[i].peer_sig_pk[j] = ids[j].sig.public_key;
     }
     auto nodes = build_nodes(n, alice_addr, vset);
-    auto committed = run_mesh(nodes, 47720, &cfgs);
+    auto committed = run_mesh(nodes, 17720, &cfgs);
     for (std::uint32_t i = 0; i < 3; ++i)
       CHECK_MSG(committed[i] == 1, "allow-listed Noise XX validator committed");
     CHECK_MSG(committed[3] == 0, "the unlisted node never joined the Noise XX mesh");
@@ -227,7 +229,7 @@ int main() {
       nodes[i]->set_anchors({anchor});  // whoever proposes anchors the same segment
       for (std::uint32_t j = 0; j < n; ++j) if (j != i) nodes[i]->add_peer(j);
     }
-    auto committed = run_mesh(nodes, 47750, /*secure=*/nullptr);
+    auto committed = run_mesh(nodes, 17750, /*secure=*/nullptr);
     for (std::uint32_t i = 0; i < n; ++i) {
       CHECK_MSG(committed[i] == 1, "parent validator committed the anchoring block");
       CHECK(nodes[i]->ledger().tip().version == 3);
@@ -245,7 +247,7 @@ int main() {
     ValidatorSet new_set(smaller);
     auto nodes = build_nodes(n, alice_addr, vset);
     for (std::uint32_t i = 0; i < 3; ++i) nodes[i]->schedule_validator_set(new_set);   // node 3 did not agree
-    auto committed = run_mesh(nodes, 47760, /*secure=*/nullptr);
+    auto committed = run_mesh(nodes, 17760, /*secure=*/nullptr);
     for (std::uint32_t i = 0; i < n; ++i) {
       CHECK_MSG(committed[i] == 1, "every node committed the rotation block (node 3 followed the certificate)");
       CHECK_MSG(nodes[i]->validators().hash() == new_set.hash(), "the new set is in force on every node");
@@ -262,7 +264,7 @@ int main() {
     for (std::uint32_t i = 0; i < n; ++i) prekeys.push_back(crypto::Ratchet::generate_prekey());
     std::vector<p2p::PeerRecord> records;
     for (std::uint32_t i = 0; i < n; ++i)
-      records.push_back(p2p::PeerRecord{i, "127.0.0.1", static_cast<std::uint16_t>(47730 + i),
+      records.push_back(p2p::PeerRecord{i, "127.0.0.1", static_cast<std::uint16_t>(17730 + i),
                                         ids[i].kem.public_key, ids[i].sig.public_key,
                                         prekeys[i].public_key, {}});
 
@@ -289,7 +291,7 @@ int main() {
       cfgs.push_back(p2p::secure_config_from_records(tier_of(AssuranceProfile::hardened()), ids[i],
                                                      prekeys[i], i, records));
     auto nodes = build_nodes(n, alice_addr, vset);
-    auto committed = run_mesh(nodes, 47730, &cfgs);
+    auto committed = run_mesh(nodes, 17730, &cfgs);
     for (std::uint32_t i = 0; i < n; ++i)
       CHECK_MSG(committed[i] == 1, "a mesh wired from hardened-profile records commits");
   }
@@ -315,12 +317,12 @@ int main() {
     for (std::uint32_t i = 0; i < n; ++i) {
       std::vector<PeerAddr> peers;
       for (auto [a, b] : edges) {
-        if (a == i) peers.push_back(PeerAddr{b, "127.0.0.1", static_cast<std::uint16_t>(47670 + b)});
-        if (b == i) peers.push_back(PeerAddr{a, "127.0.0.1", static_cast<std::uint16_t>(47670 + a)});
+        if (a == i) peers.push_back(PeerAddr{b, "127.0.0.1", static_cast<std::uint16_t>(17670 + b)});
+        if (b == i) peers.push_back(PeerAddr{a, "127.0.0.1", static_cast<std::uint16_t>(17670 + a)});
       }
       const p2p::ChaosConfig* ch = (i == 1) ? &chaos : nullptr;
       threads.emplace_back([&, i, peers, ch] {
-        committed[i] = p2p::run_tcp_bft_node(*nodes[i], static_cast<std::uint16_t>(47670 + i), peers,
+        committed[i] = p2p::run_tcp_bft_node(*nodes[i], static_cast<std::uint16_t>(17670 + i), peers,
                                              /*deadline_ms=*/8000, /*secure=*/nullptr, ch)
                            ? 1
                            : 0;
@@ -353,7 +355,7 @@ int main() {
       }
     }
     auto nodes = build_nodes(n, alice_addr, vset);
-    auto committed = run_mesh(nodes, 47650, &cfgs);
+    auto committed = run_mesh(nodes, 17650, &cfgs);
     for (std::uint32_t i = 0; i < 3; ++i)
       CHECK_MSG(committed[i] == 1, "the honest quorum finalized without the mis-pinned peer");
     const Hash tip = nodes[0]->ledger().tip().hash();
