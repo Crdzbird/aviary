@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set the project version everywhere it is declared: the VERSION file that
-# CMake reads, the three pub packages, the npm package, the Android module,
-# the jar default, and a fresh section at the top of each changelog.
+# CMake, the jar and the Android library read, the three pub packages, the npm
+# package, and a fresh section at the top of each changelog.
 # Usage: bash scripts/release/bump.sh X.Y.Z
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -11,9 +11,8 @@ echo "$V" > "$ROOT/VERSION"
 for p in dart aviary aviary_lite; do
   sed -i '' "s/^version: .*/version: $V/" "$ROOT/bridge/bindings/$p/pubspec.yaml"
 done
-sed -i '' "s/^version = \".*\"/version = \"$V\"/" "$ROOT/bridge/bindings/aviary/android/build.gradle.kts" "$ROOT/bridge/bindings/aviary_lite/android/build.gradle.kts" "$ROOT/bridge/bindings/aviary-android/build.gradle.kts"
+sed -i '' "s/^version = \".*\"/version = \"$V\"/" "$ROOT/bridge/bindings/aviary/android/build.gradle.kts" "$ROOT/bridge/bindings/aviary_lite/android/build.gradle.kts"
 ( cd "$ROOT/bridge/bindings/aviary-node" && npm version "$V" --no-git-tag-version --allow-same-version > /dev/null )
-sed -i '' "s/^VERSION=\"\${1:-.*}\"/VERSION=\"\${1:-$V}\"/" "$ROOT/scripts/jvm/build_jar.sh"
 for c in bridge/bindings/dart/CHANGELOG.md bridge/bindings/aviary/CHANGELOG.md bridge/bindings/aviary_lite/CHANGELOG.md bridge/bindings/aviary-node/CHANGELOG.md bridge/bindings/go/CHANGELOG.md; do
   f="$ROOT/$c"
   [[ -f "$f" ]] || continue

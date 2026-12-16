@@ -6,20 +6,16 @@ import android.database.Cursor
 import android.net.Uri
 
 /**
- * Auto-registered startup hook. Android instantiates manifest-declared
- * [ContentProvider]s very early in app launch - before the first frame - which
- * makes [onCreate] an ideal, dependency-free place to warm the native libraries
- * off the main thread. Merely depending on this AAR enables the warm-up; no
- * app code required.
+ * Loads the engine in the background when the app launches. The manifest
+ * registers it, so an app needs no code for it.
  */
 class AviaryStartup : ContentProvider() {
 
     override fun onCreate(): Boolean {
-        Aviary.preload()
+        AviaryLoader.preload()
         return true
     }
 
-    // -- Unused ContentProvider surface (this provider exists only for onCreate). --
     override fun query(
         uri: Uri,
         projection: Array<out String>?,

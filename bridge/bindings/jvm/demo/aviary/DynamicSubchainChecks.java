@@ -1,10 +1,9 @@
 package aviary;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.File;
+import java.util.Scanner;
 import java.util.Arrays;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -20,7 +19,7 @@ final class DynamicSubchainChecks {
         if (want == null) {
             System.out.println("subchain-v2 vectors skipped (vectors/subchain_v2_vectors.txt not found)");
         } else {
-            new DynamicSubchainChecks(bc, HexFormat.of().parseHex(want.get("registrar_secret"))).vectors(want);
+            new DynamicSubchainChecks(bc, Hex.parse(want.get("registrar_secret"))).vectors(want);
             System.out.println("subchain-v2 vectors OK (" + want.size() + " lines)");
         }
         restartAndRejections(bc);
@@ -31,15 +30,15 @@ final class DynamicSubchainChecks {
 
     private static Map<String, String> loadVectors() throws Exception {
         String override = System.getProperty("aviary.vectors");
-        Path file = override != null ? Path.of(override) : null;
-        for (Path dir = Path.of(System.getProperty("user.dir")).toAbsolutePath(); file == null && dir != null; dir = dir.getParent()) {
-            Path candidate = dir.resolve("vectors/subchain_v2_vectors.txt");
-            if (Files.exists(candidate)) file = candidate;
+        File file = override != null ? new File(override) : null;
+        for (File dir = new File("").getAbsoluteFile(); file == null && dir != null; dir = dir.getParentFile()) {
+            File candidate = new File(dir, "vectors/subchain_v2_vectors.txt");
+            if (candidate.exists()) file = candidate;
         }
-        if (file == null || !Files.exists(file)) return null;
+        if (file == null || !file.exists()) return null;
         var out = new java.util.LinkedHashMap<String, String>();
-        for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-            String line = raw.strip();
+        for (Scanner lines = new Scanner(file, "UTF-8"); lines.hasNextLine(); ) {
+            String line = lines.nextLine().trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
             String[] fields = line.split("\\s+");
             if (fields.length != 2) throw new IllegalStateException("malformed vector line: " + line);
@@ -92,11 +91,10 @@ final class DynamicSubchainChecks {
     }
 
     private void vectors(Map<String, String> want) {
-        HexFormat hex = HexFormat.of();
         int[] seen = {0};
         java.util.function.BiConsumer<String, byte[]> check = (name, got) -> {
             seen[0]++;
-            if (!hex.formatHex(got).equals(want.get(name))) throw new IllegalStateException("vector " + name + ": got " + hex.formatHex(got));
+            if (!Hex.format(got).equals(want.get(name))) throw new IllegalStateException("vector " + name + ": got " + Hex.format(got));
         };
         var server = bc.newBLSValidator(filled(0x01));
         var user = bc.newBLSValidator(filled(0x10));

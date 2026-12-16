@@ -1,5 +1,8 @@
 package aviary;
 
+import java.io.File;
+import java.util.Scanner;
+
 /** Closing, callbacks that throw, and memory across many calls. */
 final class LifecycleChecks {
     private LifecycleChecks() {}
@@ -47,8 +50,19 @@ final class LifecycleChecks {
 
     private static long residentKilobytes() throws Exception {
         if (System.getProperty("os.name").startsWith("Windows")) return 0;
+        if (new File("/proc/self/status").exists()) return residentFromProc();
         Process ps = new ProcessBuilder("ps", "-o", "rss=", "-p", Long.toString(ProcessHandle.current().pid())).start();
         return Long.parseLong(new String(ps.getInputStream().readAllBytes()).trim());
+    }
+
+    private static long residentFromProc() throws Exception {
+        try (Scanner status = new Scanner(new File("/proc/self/status"), "UTF-8")) {
+            while (status.hasNextLine()) {
+                String line = status.nextLine();
+                if (line.startsWith("VmRSS:")) return Long.parseLong(line.replaceAll("[^0-9]", ""));
+            }
+        }
+        return 0;
     }
 
     private static void refused(Runnable call) {

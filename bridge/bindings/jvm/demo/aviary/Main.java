@@ -1,9 +1,29 @@
 package aviary;
 
-import java.util.HexFormat;
+import java.security.KeyFactory;
+import java.security.NoSuchAlgorithmException;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 
 /** Java demo: drives the full stack. Run with --enable-native-access=ALL-UNNAMED. */
 public final class Main {
+    /** Checks a signature with the platform's own Ed25519; false when it has none. */
+    private static boolean platformAccepts(byte[] signature, byte[] message, byte[] publicKey) throws Exception {
+        byte[] encoded = Arrays.copyOf(new byte[]{0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00}, 44);
+        System.arraycopy(publicKey, 0, encoded, 12, 32);
+        Signature verifier;
+        try {
+            verifier = Signature.getInstance("Ed25519");
+            verifier.initVerify(KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(encoded)));
+        } catch (NoSuchAlgorithmException e) {
+            return false;
+        }
+        verifier.update(message);
+        if (!verifier.verify(signature)) throw new IllegalStateException("not a valid Ed25519 signature");
+        return true;
+    }
+
     public static void main(String[] args) throws Exception {
         try (Aviary bc = new Aviary()) {
             System.out.printf("aviary %s (crypto backend %s)%n%n", bc.version(), bc.cryptoBackend());
@@ -28,9 +48,8 @@ public final class Main {
             byte[] proof = node.proveAccount(alice.address());
             System.out.println("\nlight-client proof of alice verifies: " + bc.verifyStateProof(node.stateRoot(), proof));
 
-            HexFormat hex = HexFormat.of();
-            byte[] ethKey = hex.parseHex("ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
-            byte[] btcKey = hex.parseHex("0000000000000000000000000000000000000000000000000000000000000001");
+            byte[] ethKey = Hex.parse("ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+            byte[] btcKey = Hex.parse("0000000000000000000000000000000000000000000000000000000000000001");
             System.out.println("\n-- interop --");
             System.out.println("  ETH: " + bc.ethAddress(ethKey));
             System.out.println("  BTC: " + bc.btcAddress(btcKey));
@@ -83,19 +102,12 @@ public final class Main {
                 tsig = cer.aggregate(new int[]{cards[0].index(), cards[2].index()}, new byte[][]{s0, s2});
             }
             if (tsig.length != 64) throw new IllegalStateException("aggregate not 64 bytes");
-            byte[] spki = new byte[12 + 32];
-            System.arraycopy(new byte[]{0x30,0x2a,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x03,0x21,0x00}, 0, spki, 0, 12);
-            System.arraycopy(groupPK, 0, spki, 12, 32);
-            var pub = java.security.KeyFactory.getInstance("Ed25519")
-                .generatePublic(new java.security.spec.X509EncodedKeySpec(spki));
-            var ver = java.security.Signature.getInstance("Ed25519");
-            ver.initVerify(pub); ver.update(tmsg);
-            if (!ver.verify(tsig)) throw new IllegalStateException("threshold aggregate is not a valid Ed25519 signature");
+            boolean checked = platformAccepts(tsig, tmsg, groupPK);
             // Sealed share round-trip.
             byte[] tenv = bc.sealShare(cards[1].bytes(), "share-pass", 3, 1 << 16);
             if (!java.util.Arrays.equals(bc.unsealShare(tenv, "share-pass"), cards[1].bytes()))
                 throw new IllegalStateException("sealed share round-trip");
-            System.out.println("threshold OK (2-of-3 -> Ed25519, attribution, sealed)");
+            System.out.println("threshold OK (2-of-3 -> Ed25519, attribution, sealed" + (checked ? ")" : "; the platform has no Ed25519 to compare with)"));
 
             // AssuranceProfile tiers + SealedMempool (anti-MEV).
             var hardP = bc.describeAssurance(2);
