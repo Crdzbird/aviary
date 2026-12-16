@@ -1,4 +1,4 @@
-# Links the Linux and Windows engines against CipherBird's own CI output: the
+# Links the desktop engines against CipherBird's own CI output: the
 # static archive (the C ABI with every dependency merged) that the pinned
 # CipherBird release publishes for the target, and the cipherbird_c.h of the
 # same release commit. Both are downloaded at configure time and checked
@@ -30,10 +30,23 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(
   set(_cb_slot "linux-arm64")
 elseif(WIN32 AND MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8)
   set(_cb_slot "windows-x64-mingw")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  set(_cb_arch "${CMAKE_OSX_ARCHITECTURES}")
+  if(NOT _cb_arch)
+    set(_cb_arch "${CMAKE_SYSTEM_PROCESSOR}")
+  endif()
+  if(_cb_arch STREQUAL "arm64")
+    set(_cb_slot "darwin-arm64")
+  elseif(_cb_arch STREQUAL "x86_64")
+    set(_cb_slot "darwin-x64")
+  else()
+    message(FATAL_ERROR "aviary: build one macOS architecture at a time, not '${_cb_arch}'.")
+  endif()
 else()
   message(FATAL_ERROR "aviary: CipherBird publishes no static archive for "
     "${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR} with this compiler. The release "
-    "archives cover Linux x64, Linux arm64 and Windows x64 with MinGW-w64 (MSYS2 UCRT64).")
+    "archives cover macOS arm64 and x64, Linux x64 and arm64, and Windows x64 with "
+    "MinGW-w64 (MSYS2 UCRT64).")
 endif()
 
 set(_cb_asset "libcipherbird_c-${_cb_slot}.a")
@@ -94,6 +107,8 @@ set(_cb_libs "${_cb_dir}/${_cb_asset}")
 
 if(WIN32)
   list(APPEND _cb_libs ws2_32 crypt32 advapi32 user32 bcrypt)
+elseif(APPLE)
+  list(APPEND _cb_libs "-framework Security" "-framework CoreFoundation")
 endif()
 set(CIPHERBIRD_C_LIBRARY "${_cb_libs}" CACHE STRING "Pinned CipherBird static archive" FORCE)
 set(AVIARY_CIPHERBIRD_REVISION "${AVIARY_CIPHERBIRD_TAG}" CACHE STRING

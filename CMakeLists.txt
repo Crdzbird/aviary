@@ -80,7 +80,7 @@ endif()
 set(CIPHERBIRD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cryptolib"
     CACHE PATH "Path to the cipherbird checkout")
 
-# The Linux and Windows engines link CipherBird's released static archive,
+# The desktop engines link CipherBird's released static archive,
 # downloaded and checked against cmake/cipherbird_pin.cmake, instead of a
 # checkout (see cmake/cipherbird_release.cmake).
 option(AVIARY_CIPHERBIRD_RELEASE "Link the pinned CipherBird release archive" OFF)
