@@ -18,4 +18,4 @@
 9700000 aviary_c-windows-x64.dll
 19000000 libaviary_c_linux_amd64.a
 17000000 libaviary_c_linux_arm64.a
-20000000 libaviary_c_windows_amd64.a
+14000000 libaviary_c_windows_amd64.a

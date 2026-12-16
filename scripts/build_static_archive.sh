@@ -8,6 +8,8 @@
 # Usage: build_static_archive.sh [--arch arm64|amd64] [out-file]
 #   out-file defaults to build/static/libaviary_c.a. --arch picks the Mac
 #   architecture; Linux and Windows (MSYS2 UCRT64) build for the host.
+#   AVIARY_CROSS_PREFIX=x86_64-w64-mingw32- cross builds for Windows, to try a
+#   change before CI builds the archive that ships.
 #   AVIARY_CIPHERBIRD_CACHE names a directory with downloaded releases.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,7 +17,9 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 ARCH=""
 if [[ "${1:-}" == --arch ]]; then ARCH="${2:?--arch needs arm64 or amd64}"; shift 2; fi
 OUT="${1:-$ROOT/build/static/libaviary_c.a}"
-case "$(uname -s)" in
+CROSS="${AVIARY_CROSS_PREFIX:-}"
+case "${CROSS:-$(uname -s)}" in
+  x86_64-w64-mingw32-) OS=windows; ARCH=amd64 ;;
   Darwin) OS=darwin ;;
   Linux) OS=linux ;;
   MINGW*|MSYS*|UCRT*) OS=windows ;;
@@ -34,9 +38,13 @@ FLAGS=(-DCMAKE_BUILD_TYPE=Release -DAVIARY_STATIC=ON -DAVIARY_CIPHERBIRD_RELEASE
 if [[ "$OS" == darwin ]]; then
   FLAGS+=("-DCMAKE_OSX_ARCHITECTURES=$MACHINE" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
 fi
+if [[ -n "$CROSS" ]]; then
+  FLAGS+=(-DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64
+          "-DCMAKE_C_COMPILER=${CROSS}gcc" "-DCMAKE_CXX_COMPILER=${CROSS}g++")
+fi
 cmake -S "$ROOT" -B "$BUILD" -G Ninja "${FLAGS[@]}" > /dev/null
 cmake --build "$BUILD" --target aviary_c > /dev/null
-CIPHERBIRD="$(sed -n 's/^library //p' "$BUILD/cipherbird_revision.txt")"
+CIPHERBIRD="$(sed -n 's/^library //p' "$BUILD/cipherbird_revision.txt" | tr -d '\r')"
 [[ -f "$CIPHERBIRD" ]] || die "no CipherBird archive at $CIPHERBIRD"
 
 OBJECT="$BUILD/aviary_c.o"
@@ -68,16 +76,21 @@ if [[ "$OS" == darwin ]]; then
   strip -x -S "$LINKED" -o "$OBJECT"
   nm -gU "$OBJECT" | awk '{sub(/^_/, "", $3); print $3}' | sort -u > "$BUILD/have.txt"
 else
-  ld -r -d --force-group-allocation -o "$LINKED" \
+  SCRIPT=()
+  [[ "$OS" != windows ]] || SCRIPT=(-T "$ROOT/cmake/windows_object.ld")
+  "${CROSS}ld" -r -d --force-group-allocation ${SCRIPT[@]+"${SCRIPT[@]}"} -o "$LINKED" \
     --whole-archive "$BUILD/libaviary_c.a" --no-whole-archive "$BUILD/libaviary_core.a" "$CIPHERBIRD"
-  [[ "$OS" != linux ]] || python3 "$ROOT/scripts/release/elf_unique_to_global.py" "$LINKED"
-  objcopy --strip-debug --keep-global-symbols="$NAMES" "$LINKED" "$OBJECT"
-  strip --strip-unneeded "$OBJECT"
-  nm -g --defined-only "$OBJECT" | awk '{print $3}' | sort -u > "$BUILD/have.txt"
+  case "$OS" in
+    linux) python3 "$ROOT/scripts/release/elf_unique_to_global.py" "$LINKED" ;;
+    windows) python3 "$ROOT/scripts/release/coff_prepare_private.py" "$LINKED" ;;
+  esac
+  "${CROSS}objcopy" --strip-debug --keep-global-symbols="$NAMES" "$LINKED" "$OBJECT"
+  "${CROSS}strip" --strip-unneeded "$OBJECT"
+  "${CROSS}nm" -g --defined-only "$OBJECT" | awk '{print $3}' | sort -u > "$BUILD/have.txt"
 fi
 cmp -s "$NAMES" "$BUILD/have.txt" || die "the object does not define exactly the aviary_* functions: $(comm -3 "$NAMES" "$BUILD/have.txt" | head -5 | tr -s '\t\n' ' ')"
 
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"
-ZERO_AR_DATE=1 ar rcs "$OUT" "$OBJECT"
+ZERO_AR_DATE=1 "${CROSS}ar" rcs "$OUT" "$OBJECT"
 echo "built $OUT for $OS/$ARCH ($(wc -c < "$OUT" | tr -d ' ') bytes, $WANT functions)"

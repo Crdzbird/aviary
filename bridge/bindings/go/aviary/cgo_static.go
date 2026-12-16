@@ -13,6 +13,7 @@ package aviary
 /*
 #cgo darwin LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -framework Security -framework CoreFoundation -lc++
 #cgo linux LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -lstdc++ -lm -lpthread -ldl
+#cgo windows CFLAGS: -DAVIARY_STATIC
 #cgo windows LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -static -lstdc++ -lws2_32 -lcrypt32 -ladvapi32 -luser32 -lbcrypt
 */
 import "C"

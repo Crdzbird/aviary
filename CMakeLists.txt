@@ -246,6 +246,7 @@ endif()
 # -- C ABI library: SHARED on host (loaded by bindings), STATIC for XCFramework -
 if(AVIARY_STATIC)
   add_library(aviary_c STATIC bridge/aviary_c.cpp)
+  target_compile_definitions(aviary_c PUBLIC AVIARY_STATIC)
 else()
   add_library(aviary_c SHARED bridge/aviary_c.cpp)
   target_compile_definitions(aviary_c PRIVATE AVIARY_BUILD_SHARED)

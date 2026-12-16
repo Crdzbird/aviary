@@ -23,6 +23,7 @@ package aviary
 #cgo windows,amd64 LDFLAGS: ${SRCDIR}/libaviary_c_windows_amd64.a
 #cgo darwin LDFLAGS: -framework Security -framework CoreFoundation -lc++
 #cgo linux LDFLAGS: -lstdc++ -lm -lpthread -ldl
+#cgo windows CFLAGS: -DAVIARY_STATIC
 #cgo windows LDFLAGS: -static -lstdc++ -lws2_32 -lcrypt32 -ladvapi32 -luser32 -lbcrypt
 */
 import "C"
