@@ -53,7 +53,9 @@ run side by side.
 Requires `CGO_ENABLED=1` and a C++ compiler for the link. The module carries
 the engine, so `go get` and `go build` are all it takes on macOS 12+ (arm64,
 amd64), Linux with glibc 2.35+ (amd64, arm64) and Windows with MinGW-w64
-(amd64). Nothing of ours is needed at run time, and `go mod vendor` works.
+(amd64). Nothing of ours is needed at run time, and `go mod vendor` works. A
+Linux program loads `libstdc++.so.6` at run time, which minimal container
+images lack (`libstdc++6` on Debian).
 
 The engine archive defines the `aviary_*` functions only. CipherBird,
 libsodium and OpenSSL inside it are private, so a program can link its own
