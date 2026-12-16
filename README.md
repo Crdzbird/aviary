@@ -29,8 +29,7 @@ surface with the same names.
 | You are writing | Use | Install |
 |---|---|---|
 | A Dart CLI, server or test | `aviary_dart` | `dependencies: aviary_dart: ^1.0.0` |
-| A Flutter app that only needs the ledger | `aviary_lite` | `dependencies: aviary_lite: ^1.0.0` (one self-contained native binary; Android, iOS, macOS, Linux) |
-| A Flutter app that also calls CipherBird directly | `aviary` | `dependencies: aviary: ^1.0.0` (shares the `cipherbird` package's engine; Android, iOS, macOS) |
+| A Flutter app | `aviary` or `aviary_lite` | `dependencies: aviary: ^1.0.0` (both carry the same self-contained engine; Android, iOS, macOS, Linux, Windows) |
 | Go | `bridge/bindings/go` | `go get github.com/Crdzbird/aviary/bridge/bindings/go@v1.0.0` |
 | Node.js | `aviary-ledger` | `npm install aviary-ledger` (bundles macOS arm64 and Linux engines) |
 | Swift (iOS, macOS) | Swift package at the repository root | `.package(url: "https://github.com/Crdzbird/aviary", from: "1.0.1")` |
@@ -502,13 +501,10 @@ for the reason given there.
 
 ## Build from source
 
-Prerequisite: CipherBird's C ABI, built once from the sibling checkout.
-
-```bash
-cd ../cryptolib && bash scripts/build_selfcontained.sh
-```
-
-Then build and test the whole stack:
+You need CMake 3.20, a C++20 compiler and, for the bindings, their own
+toolchains. CMake downloads the CipherBird release pinned in
+`cmake/cipherbird_pin.cmake` and checks its SHA-256. Build and test the whole
+stack:
 
 ```bash
 bash scripts/build_and_test.sh

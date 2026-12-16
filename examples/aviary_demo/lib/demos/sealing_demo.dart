@@ -4,7 +4,7 @@ import 'package:aviary/aviary.dart';
 
 /// Passphrase sealing: an account and a threshold share card sealed under a
 /// passphrase with Argon2id, a wrong passphrase failing closed, and a memory
-/// cost that is not whole KiB refused, as CipherBird 1.6.0 requires.
+/// cost that is not whole KiB refused, as CipherBird requires.
 final class SealingDemo {
   /// A demo that seals a fresh account and share card with [bc].
   const factory SealingDemo(Aviary bc) = SealingDemo._;

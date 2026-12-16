@@ -36,7 +36,7 @@ Dart binding, with no server: one screen showing every capability live.
   node is restored from a snapshot.
 - **Sealing demo.** An account and a threshold share card sealed under a
   passphrase with Argon2id. A wrong passphrase fails closed, and a memory
-  cost that is not whole KiB is refused (CipherBird 1.6.0).
+  cost that is not whole KiB is refused (CipherBird 1.6.0 and later).
 
 The title bar shows the engine version and the crypto backend, which ends
 with the CipherBird revision the engine was built from.
