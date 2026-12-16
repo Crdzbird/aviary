@@ -73,7 +73,7 @@ class _ConsoleState extends State<Console> {
       await _bootstrap();
       _startStream();
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
@@ -151,8 +151,9 @@ class _ConsoleState extends State<Console> {
   int get _amount => int.tryParse(_amountCtrl.text) ?? 0;
 
   Future<void> _settle() async {
-    if (_fromId == null || _toId == null || _fromId == _toId || _amount <= 0)
+    if (_fromId == null || _toId == null || _fromId == _toId || _amount <= 0) {
       return;
+    }
     await _guard(
       () => _client!.settle(
         pb.SettleRequest()
@@ -194,7 +195,7 @@ class _ConsoleState extends State<Console> {
           ..walletId = walletId,
       ),
     );
-    if (p != null) {
+    if (p != null && mounted) {
       setState(
         () => _lastProof =
             'balance ${p.balance} - ${p.proofBytes}-byte proof - verified ${p.verified}',
@@ -220,7 +221,7 @@ class _ConsoleState extends State<Console> {
           ..evmChainId = Int64.ONE,
       ),
     );
-    if (tx != null) setState(() => _lastSigned = tx.rawTxHex);
+    if (tx != null && mounted) setState(() => _lastSigned = tx.rawTxHex);
   }
 
   Future<T?> _guard<T>(Future<T> Function() f) async {
@@ -232,8 +233,10 @@ class _ConsoleState extends State<Console> {
     }
   }
 
-  void _snack(String m) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
 
   @override
   void dispose() {

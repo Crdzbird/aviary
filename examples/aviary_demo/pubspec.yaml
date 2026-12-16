@@ -32,12 +32,12 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^2.0.0
-  ffi: ^2.1.0
+  ffi: ^2.2.0
   # The Aviary Flutter plugin: bundles the native library per platform
   # (iOS/macOS xcframework, Android jniLibs) and re-exports the high-level API.
   aviary:
     path: ../../bridge/bindings/aviary
-  material_ui: ^1.11.0
+  material_ui: ^1.14.0
 
 dev_dependencies:
   flutter_test:

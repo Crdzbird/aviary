@@ -105,15 +105,17 @@ class _RecorderState extends State<Recorder> {
         ..credential = _credential;
 
       _prov = await _client!.provisionDevice(_info!);
+      if (!mounted) return;
       _openStream();
       await _poll();
+      if (!mounted) return;
       _pollTimer = Timer.periodic(
         const Duration(milliseconds: 1500),
         (_) => _poll(),
       );
       _seedCaptures();
     } catch (e) {
-      setState(() => _error = '$e');
+      if (mounted) setState(() => _error = '$e');
     }
   }
 
@@ -236,6 +238,7 @@ class _RecorderState extends State<Recorder> {
           ..chainId = _chain
           ..contentHash = rec.hash,
       );
+      if (!mounted) return;
       setState(() => rec.verified = v.anchored && v.verified);
     } catch (e) {
       _snack('$e');
@@ -334,11 +337,11 @@ class _RecorderState extends State<Recorder> {
     final f = await _client!.buildFleet(
       pb.FleetSpec()..deviceLabels.addAll([me, 'bodycam-07', 'dashcam-12']),
     );
-    if (mounted)
-      setState(() {
-        _fleet = f;
-        _fleetProof = null;
-      });
+    if (!mounted) return;
+    setState(() {
+      _fleet = f;
+      _fleetProof = null;
+    });
   });
   Future<void> _fleetRefresh() => _fleetCall(() async {
     final f = await _client!.getFleet(pb.FleetRef());
@@ -355,11 +358,11 @@ class _RecorderState extends State<Recorder> {
       pb.FleetRef()..chainId = Int64(chainId),
     );
     final f = await _client!.getFleet(pb.FleetRef());
-    if (mounted)
-      setState(() {
-        _fleetProof = p;
-        _fleet = f;
-      });
+    if (!mounted) return;
+    setState(() {
+      _fleetProof = p;
+      _fleet = f;
+    });
   });
 
   Widget _fleetTab() {
