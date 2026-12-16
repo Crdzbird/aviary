@@ -29,7 +29,7 @@ type Nonces []byte
 // can sign. The dealt group secret is zeroised before this returns.
 func CreateThresholdAccount(n, t uint16) ([]ShareCard, error) {
 	ensure()
-	blob, err := takeBuf(C.aviary_threshold_create(C.uint16_t(n), C.uint16_t(t)))
+	blob, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_threshold_create(C.uint16_t(n), C.uint16_t(t)) })
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func CreateThresholdAccount(n, t uint16) ([]ShareCard, error) {
 // card, read via the C ABI so no codec is re-implemented here.
 func (c ShareCard) info() (index uint16, groupPK, publicShare []byte, err error) {
 	ensure()
-	blob, e := takeBuf(C.aviary_threshold_share_info(bp(c), C.size_t(len(c))))
+	blob, e := takeBuf(func() C.AviaryBufferResult { return C.aviary_threshold_share_info(bp(c), C.size_t(len(c))) })
 	if e != nil {
 		return 0, nil, nil, e
 	}
@@ -80,7 +80,9 @@ func (c ShareCard) Seal(passphrase string, ops uint64, mem uint) ([]byte, error)
 	ensure()
 	cp := C.CString(passphrase)
 	defer C.free(unsafe.Pointer(cp))
-	return takeBuf(C.aviary_threshold_share_seal(bp(c), C.size_t(len(c)), cp, C.uint64_t(ops), C.size_t(mem)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_threshold_share_seal(bp(c), C.size_t(len(c)), cp, C.uint64_t(ops), C.size_t(mem))
+	})
 }
 
 // UnsealShare opens a sealed card. Fails closed on wrong passphrase / tamper.
@@ -88,7 +90,9 @@ func UnsealShare(envelope []byte, passphrase string) (ShareCard, error) {
 	ensure()
 	cp := C.CString(passphrase)
 	defer C.free(unsafe.Pointer(cp))
-	b, err := takeBuf(C.aviary_threshold_share_unseal(bp(envelope), C.size_t(len(envelope)), cp))
+	b, err := takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_threshold_share_unseal(bp(envelope), C.size_t(len(envelope)), cp)
+	})
 	return ShareCard(b), err
 }
 
@@ -96,7 +100,7 @@ func UnsealShare(envelope []byte, passphrase string) (ShareCard, error) {
 // commitment (broadcast to the coordinator).
 func (c ShareCard) Commit() (Nonces, Commitment, error) {
 	ensure()
-	blob, err := takeBuf(C.aviary_threshold_commit(bp(c), C.size_t(len(c))))
+	blob, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_threshold_commit(bp(c), C.size_t(len(c))) })
 	if err != nil {
 		return nil, nil, err
 	}
@@ -116,10 +120,11 @@ func NewCeremony(groupPK, message []byte, commitments []Commitment) (*Ceremony, 
 	for _, cm := range commitments {
 		roster = append(roster, cm...)
 	}
+	defer pin()()
 	h := C.aviary_threshold_ceremony_new(bp(groupPK), bp(message), C.size_t(len(message)),
 		bp(roster), C.size_t(len(roster)))
 	if h == nil {
-		return nil, errors.New("threshold: ceremony creation failed")
+		return nil, lastError("threshold")
 	}
 	return &Ceremony{h}, nil
 }
@@ -132,7 +137,9 @@ func (c *Ceremony) Free() {
 
 // Sign runs round 2 for [card] using its round-1 [nonces]: a 32-byte share.
 func (c *Ceremony) Sign(card ShareCard, nonces Nonces) ([]byte, error) {
-	return takeBuf(C.aviary_threshold_sign(c.h, bp(card), C.size_t(len(card)), bp(nonces)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_threshold_sign(c.h, bp(card), C.size_t(len(card)), bp(nonces))
+	})
 }
 
 // VerifyShare attributes a share to participant [id] (its public share): a lying
@@ -159,5 +166,7 @@ func (c *Ceremony) Aggregate(ids []uint16, sigShares [][]byte) ([]byte, error) {
 	if len(cids) > 0 {
 		idPtr = &cids[0]
 	}
-	return takeBuf(C.aviary_threshold_aggregate(c.h, idPtr, bp(flat), C.size_t(len(ids))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_threshold_aggregate(c.h, idPtr, bp(flat), C.size_t(len(ids)))
+	})
 }

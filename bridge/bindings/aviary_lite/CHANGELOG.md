@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Every failure carries the engine's reason and its kind. `AviaryStatus` gains
+  `notFound` and `outOfMemory`. Where a call threw a `StateError` or a fixed
+  text for something the engine refused, it now throws an `AviaryException`.
+- A node can drop old blocks: `Node.prune(height)`, which never drops the newest.
+  Until now a long running node kept every block in memory. A credential gate
+  can forget the admissions of past epochs: `CredentialGate.forgetAdmissionsBefore(epoch)`.
 - iOS and macOS: the engine is a dynamic framework embedded in the app. The
   static archive earlier versions shipped was dropped by the linker, so an app
   could not find the engine.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Every failure of the engine is an `*Error` with its reason, and `errors.Is`
+  tells the kinds apart: `ErrBadInput`, `ErrNotFound`, `ErrNoMemory` and
+  `ErrGenesisSealed`. `ErrRejected` keeps the reason behind it. The texts
+  changed with it: compare with `errors.Is`, not the message.
+- A node can drop old blocks: `Node.Prune(height)`, which never drops the newest.
+  Until now a long running node kept every block in memory. A credential gate
+  can forget the admissions of past epochs: `CredentialGate.ForgetAdmissionsBefore(epoch)`.
 - **Breaking:** the module no longer depends on CipherBird's Go module, and it
   carries the engine itself: `go get` and `go build` work with nothing else
   built or installed on macOS, Linux and Windows. The engine's private

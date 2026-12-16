@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Every failure carries the engine's reason and its kind. `AviaryStatus` gains
+  `notFound` and `outOfMemory`. Where a call threw a `StateError` or a fixed
+  text for something the engine refused, it now throws an `AviaryException`.
+- A node can drop old blocks: `Node.prune(height)`, which never drops the newest.
+  Until now a long running node kept every block in memory. A credential gate
+  can forget the admissions of past epochs: `CredentialGate.forgetAdmissionsBefore(epoch)`.
 - The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL
   3.5.10, liboqs 0.17.0, libsecp256k1 0.8.0, blst 0.3.17). Data sealed and
   signatures made by 1.1.1 still open and verify.

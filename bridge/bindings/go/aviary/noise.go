@@ -20,7 +20,7 @@ func (id NoiseIdentity) blob() []byte {
 // GenerateNoiseIdentity creates a fresh identity.
 func GenerateNoiseIdentity() (NoiseIdentity, error) {
 	ensure()
-	b, err := takeBuf(C.aviary_noise_identity_generate())
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_noise_identity_generate() })
 	if err != nil {
 		return NoiseIdentity{}, err
 	}
@@ -40,9 +40,10 @@ type NoiseSession struct{ h C.AviaryNoiseSession }
 func InitiateNoiseSession(me NoiseIdentity, prologue []byte) (*NoiseSession, error) {
 	ensure()
 	id := me.blob()
+	defer pin()()
 	h := C.aviary_noise_initiate(bp(id), C.size_t(len(id)), bp(prologue), C.size_t(len(prologue)))
 	if h == nil {
-		return nil, errors.New("noise: initiate refused (malformed identity)")
+		return nil, lastError("noise")
 	}
 	return &NoiseSession{h}, nil
 }
@@ -51,40 +52,45 @@ func InitiateNoiseSession(me NoiseIdentity, prologue []byte) (*NoiseSession, err
 func AcceptNoiseSession(me NoiseIdentity, msg0, prologue []byte) (*NoiseSession, error) {
 	ensure()
 	id := me.blob()
+	defer pin()()
 	h := C.aviary_noise_accept(bp(id), C.size_t(len(id)), bp(msg0), C.size_t(len(msg0)), bp(prologue), C.size_t(len(prologue)))
 	if h == nil {
-		return nil, errors.New("noise: accept refused (malformed message or identity)")
+		return nil, lastError("noise")
 	}
 	return &NoiseSession{h}, nil
 }
 
 // HandshakeMessage is the message this side produced when it was created.
 func (s *NoiseSession) HandshakeMessage() ([]byte, error) {
-	return takeBuf(C.aviary_noise_handshake_message(s.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_noise_handshake_message(s.h) })
 }
 
 // CompleteInitiator consumes msg1 and returns msg2.
 func (s *NoiseSession) CompleteInitiator(msg1 []byte) ([]byte, error) {
-	return takeBuf(C.aviary_noise_complete_initiator(s.h, bp(msg1), C.size_t(len(msg1))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_noise_complete_initiator(s.h, bp(msg1), C.size_t(len(msg1)))
+	})
 }
 
 // CompleteResponder consumes msg2.
 func (s *NoiseSession) CompleteResponder(msg2 []byte) error {
+	defer pin()()
 	if C.aviary_noise_complete_responder(s.h, bp(msg2), C.size_t(len(msg2))) != 0 {
-		return errors.New("noise: handshake refused")
+		return lastError("noise handshake")
 	}
 	return nil
 }
 
 // IdentityProof is this side's proof, sent once after the handshake.
 func (s *NoiseSession) IdentityProof() ([]byte, error) {
-	return takeBuf(C.aviary_noise_identity_proof(s.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_noise_identity_proof(s.h) })
 }
 
 // VerifyIdentityProof checks the peer's proof.
 func (s *NoiseSession) VerifyIdentityProof(proof []byte) error {
+	defer pin()()
 	if C.aviary_noise_verify_identity_proof(s.h, bp(proof), C.size_t(len(proof))) != 0 {
-		return errors.New("noise: identity proof refused")
+		return lastError("noise identity proof")
 	}
 	return nil
 }
@@ -94,25 +100,29 @@ func (s *NoiseSession) Open() bool { return C.aviary_noise_open(s.h) == 1 }
 
 // PeerIdentity is the peer's authenticated hybrid signature key.
 func (s *NoiseSession) PeerIdentity() ([]byte, error) {
-	return takeBuf(C.aviary_noise_peer_identity(s.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_noise_peer_identity(s.h) })
 }
 
 // PeerStatic is the peer's X25519 static key.
-func (s *NoiseSession) PeerStatic() ([]byte, error) { return takeBuf(C.aviary_noise_peer_static(s.h)) }
+func (s *NoiseSession) PeerStatic() ([]byte, error) {
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_noise_peer_static(s.h) })
+}
 
 // HandshakeHash is the final handshake hash, equal on both sides.
 func (s *NoiseSession) HandshakeHash() ([]byte, error) {
-	return takeBuf(C.aviary_noise_handshake_hash(s.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_noise_handshake_hash(s.h) })
 }
 
 // Encrypt seals one record; it fails until Open.
 func (s *NoiseSession) Encrypt(plaintext []byte) ([]byte, error) {
-	return takeBuf(C.aviary_noise_encrypt(s.h, bp(plaintext), C.size_t(len(plaintext))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_noise_encrypt(s.h, bp(plaintext), C.size_t(len(plaintext)))
+	})
 }
 
 // Decrypt opens one record; it fails on tamper, reorder or before Open.
 func (s *NoiseSession) Decrypt(record []byte) ([]byte, error) {
-	return takeBuf(C.aviary_noise_decrypt(s.h, bp(record), C.size_t(len(record))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_noise_decrypt(s.h, bp(record), C.size_t(len(record))) })
 }
 
 // Free releases the session.
@@ -128,7 +138,7 @@ type AdmissionChallenge struct{ Nonce, Wire []byte }
 // NewAdmissionChallenge is a fresh challenge for epoch.
 func NewAdmissionChallenge(epoch uint32) (AdmissionChallenge, error) {
 	ensure()
-	b, err := takeBuf(C.aviary_admission_challenge(C.uint32_t(epoch)))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_admission_challenge(C.uint32_t(epoch)) })
 	if err != nil {
 		return AdmissionChallenge{}, err
 	}
@@ -141,8 +151,10 @@ func NewAdmissionChallenge(epoch uint32) (AdmissionChallenge, error) {
 // AdmissionAnswer is the peer's answer to a challenge wire from its credential.
 func (p *CredentialPolicy) AdmissionAnswer(credential, wire []byte) ([]byte, error) {
 	e := p.encoded
-	return takeBuf(C.aviary_admission_answer(bp(e), C.size_t(len(e)), bp(credential), C.size_t(len(credential)),
-		bp(wire), C.size_t(len(wire))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_admission_answer(bp(e), C.size_t(len(e)), bp(credential), C.size_t(len(credential)),
+			bp(wire), C.size_t(len(wire)))
+	})
 }
 
 // AdmissionGranted reports whether presentation, answering the challenge whose

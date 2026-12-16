@@ -59,13 +59,15 @@ func decodeRecord(b []byte, withKey bool) (RecordLeaf, error) {
 func (c *Chain) ChainID() uint64 { return uint64(C.aviary_chain_chain_id(c.h)) }
 
 // StateRoot is the committed 32 byte state root.
-func (c *Chain) StateRoot() ([]byte, error) { return takeBuf(C.aviary_chain_state_root(c.h)) }
+func (c *Chain) StateRoot() ([]byte, error) {
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_state_root(c.h) })
+}
 
 // AddTx queues a signed, encoded transaction for the next proposal after
 // checking it against the chain and the state the earlier queued transactions
 // leave; returns the txid. Works for every state model.
 func (c *Chain) AddTx(tx []byte) ([]byte, error) {
-	return takeBuf(C.aviary_chain_add_tx(c.h, bp(tx), C.size_t(len(tx))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_add_tx(c.h, bp(tx), C.size_t(len(tx))) })
 }
 
 // PendingCount is the number of transactions waiting for the next proposal.
@@ -76,9 +78,9 @@ func (c *Chain) Record(key []byte) (*RecordEntry, error) {
 	if len(key) != 32 {
 		return nil, errors.New("record: key must be 32 bytes")
 	}
-	b, err := takeBuf(C.aviary_chain_record(c.h, bp(key)))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_record(c.h, bp(key)) })
 	if err != nil {
-		if errors.Is(err, errNoRecord) || containsNoRecord(err) {
+		if errors.Is(err, ErrNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -88,22 +90,6 @@ func (c *Chain) Record(key []byte) (*RecordEntry, error) {
 		return nil, err
 	}
 	return &RecordEntry{Owner: leaf.Owner, Version: leaf.Version, Value: leaf.Value}, nil
-}
-
-var errNoRecord = errors.New("chain: no such record")
-
-func containsNoRecord(err error) bool {
-	s := err.Error()
-	return len(s) >= len("no such record") && indexOf(s, "no such record") >= 0
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
 }
 
 // RecordNonce is the next nonce address must use, counting queued writes.
@@ -120,7 +106,7 @@ func (c *Chain) ProveRecord(key []byte) ([]byte, error) {
 	if len(key) != 32 {
 		return nil, errors.New("prove: key must be 32 bytes")
 	}
-	return takeBuf(C.aviary_chain_prove_record(c.h, bp(key)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_prove_record(c.h, bp(key)) })
 }
 
 // Write signs a record write with a 64 byte Ed25519 secret, taking the nonce
@@ -147,20 +133,22 @@ func SignRecordTx(chainID, nonce uint64, key []byte, op uint8, value, secret []b
 	if len(key) != 32 {
 		return nil, errors.New("record: key must be 32 bytes")
 	}
-	return takeBuf(C.aviary_record_tx_sign(C.uint64_t(chainID), C.uint64_t(nonce), bp(key), C.uint8_t(op),
-		bp(value), C.size_t(len(value)), bp(secret), C.size_t(len(secret))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_record_tx_sign(C.uint64_t(chainID), C.uint64_t(nonce), bp(key), C.uint8_t(op),
+			bp(value), C.size_t(len(value)), bp(secret), C.size_t(len(secret)))
+	})
 }
 
 // AddressOf is the 32 byte chain address of a public key.
 func AddressOf(publicKey []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_address_of(bp(publicKey), C.size_t(len(publicKey))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_address_of(bp(publicKey), C.size_t(len(publicKey))) })
 }
 
 // RecordFromProof reads the record a verified state proof commits to.
 func RecordFromProof(proof []byte) (RecordLeaf, error) {
 	ensure()
-	b, err := takeBuf(C.aviary_record_from_proof(bp(proof), C.size_t(len(proof))))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_record_from_proof(bp(proof), C.size_t(len(proof))) })
 	if err != nil {
 		return RecordLeaf{}, err
 	}
@@ -173,9 +161,9 @@ func (n *NetNode) Record(key []byte) (*RecordEntry, error) {
 	if len(key) != 32 {
 		return nil, errors.New("record: key must be 32 bytes")
 	}
-	b, err := takeBuf(C.aviary_net_node_record(n.h, bp(key)))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_record(n.h, bp(key)) })
 	if err != nil {
-		if containsNoRecord(err) {
+		if errors.Is(err, ErrNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -201,5 +189,5 @@ func (n *NetNode) ProveRecord(key []byte) ([]byte, error) {
 	if len(key) != 32 {
 		return nil, errors.New("prove: key must be 32 bytes")
 	}
-	return takeBuf(C.aviary_net_node_prove_record(n.h, bp(key)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_prove_record(n.h, bp(key)) })
 }

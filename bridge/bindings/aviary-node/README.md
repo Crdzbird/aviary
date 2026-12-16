@@ -42,6 +42,14 @@ One self-contained library per platform ships under
 Rebuild + restage with `scripts/node/stage_prebuild.sh`. For development you can
 point at any build with `AVIARY_DYLIB`.
 
+## Errors
+
+A call the engine refuses throws an `AviaryError`: `message` is the engine's
+reason and `code` the kind of failure, one of `AVIARY_BAD_INPUT`,
+`AVIARY_NOT_FOUND`, `AVIARY_GENESIS_SEALED`, `AVIARY_NO_MEMORY` and
+`AVIARY_FAILED`. A node keeps every block in memory; `node.prune(height)` drops
+the old ones.
+
 ## Events, persistence, custody signing and networking
 
 - Push events: `node.SetEventHook(func(json string))` (Go), `node.onEvent(cb)`

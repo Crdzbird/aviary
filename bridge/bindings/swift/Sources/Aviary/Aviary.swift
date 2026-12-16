@@ -8,11 +8,6 @@
 import AviaryC
 import Foundation
 
-public struct AviaryError: Error, CustomStringConvertible {
-    public let message: String
-    public var description: String { "AviaryError: \(message)" }
-}
-
 public enum Aviary {
     // Swift guarantees a `static let` initializer runs exactly once and is
     // thread-safe, so this is the one-time init regardless of which thread
@@ -246,7 +241,7 @@ public enum Aviary {
                     }
                 }
             }
-            guard let raw else { throw AviaryError(message: "threshold ceremony creation failed") }
+            guard let raw else { throw AviaryError.last("threshold ceremony") }
             h = OpaquePointer(raw)
         }
         deinit { aviary_threshold_ceremony_free(UnsafeMutableRawPointer(h)) }
@@ -475,6 +470,11 @@ public enum Aviary {
             nym.withC { np, nl in
                 aviary_credential_gate_note_admission(UnsafeMutableRawPointer(h), epoch, scope, np, nl) == 1 }
         }
+        /// Forgets the nyms admitted in epochs before `epoch` and returns how many. Call it when an epoch ends.
+        @discardableResult
+        public func forgetAdmissions(before epoch: UInt32) -> UInt64 {
+            aviary_credential_gate_forget_admissions(UnsafeMutableRawPointer(h), epoch)
+        }
     }
     public static func makeCredentialGate(policy: CredentialPolicy) -> CredentialGate {
         ensureReady()
@@ -586,7 +586,7 @@ public enum Aviary {
                 let b = try consume(key.withC { p, _ in aviary_chain_record(UnsafeMutableRawPointer(h), p) }, "chain_record")
                 let leaf = try Aviary.decodeRecord(b, withKey: false)
                 return RecordEntry(owner: leaf.owner, version: leaf.version, value: leaf.value)
-            } catch let e as AviaryError where e.message.contains("no such record") { return nil }
+            } catch let e as AviaryError where e.kind == .notFound { return nil }
         }
         /// The next nonce an author must use on this record chain, counting queued writes.
         public func recordNonce(address: Data) -> UInt64 {
@@ -637,7 +637,7 @@ public enum Aviary {
             let powers = validators.map { $0.power }
             let ok = pks.withC { kp, _ in powers.withUnsafeBufferPointer { pb in
                 aviary_chain_schedule_validators(UnsafeMutableRawPointer(h), kp, pb.baseAddress, validators.count) } }
-            if ok != 1 { throw AviaryError(message: "chain_schedule_validators: not BFT, or malformed set") }
+            if ok != 1 { throw AviaryError.last("schedule validators") }
         }
         /// BFT: the validator set in force for the next block.
         public func validators() throws -> [GenesisValidator] {
@@ -711,15 +711,15 @@ public enum Aviary {
             var stack: [(Checkpoint, UInt64)] = [(target, targetHeight)]
             var n = 0
             while let (cp, hi) = stack.last {
-                n += 1; if n > 128 { throw AviaryError(message: "light client: bisection exceeded its fetch budget") }
+                n += 1; if n > 128 { throw AviaryError(message: "light client: bisection exceeded its fetch budget", kind: .failed) }
                 switch acceptSkipping(cp) {
                 case .accepted: stack.removeLast()
-                case .refused: throw AviaryError(message: "light client: checkpoint refused")
+                case .refused: throw AviaryError(message: "light client: checkpoint refused", kind: .failed)
                 case .insufficientOverlap:
                     let lo = height
-                    if hi - lo <= 1 { throw AviaryError(message: "light client: insufficient overlap and no intermediate header") }
+                    if hi - lo <= 1 { throw AviaryError(message: "light client: insufficient overlap and no intermediate header", kind: .failed) }
                     let mid = lo + (hi - lo) / 2
-                    guard let m = fetch(mid) else { throw AviaryError(message: "light client: checkpoint unavailable at \(mid)") }
+                    guard let m = fetch(mid) else { throw AviaryError(message: "light client: checkpoint unavailable at \(mid)", kind: .failed) }
                     stack.append((m, mid))
                 }
             }
@@ -770,10 +770,8 @@ public enum Aviary {
         public var txSource: ((UInt64, UInt64) -> [Data])?
         convenience init(root: TreeNode) throws {
             let spec = try root.encode()
-            let err = try Aviary.chainTreeSpecError(spec)
-            if !err.isEmpty { throw AviaryError(message: "chain tree: " + err) }
             guard let raw = spec.withC({ sp, sl in aviary_chain_tree_build(sp, sl) }) else {
-                throw AviaryError(message: "chain tree: build rejected (unknown mixture or posture-forbidden engine)") }
+                throw AviaryError.last("chain tree") }
             self.init(raw: raw)
         }
         init(raw: UnsafeMutableRawPointer) {
@@ -938,7 +936,7 @@ public enum Aviary {
     public static func makeNode(chainID: UInt64) throws -> Node {
         ensureReady()
         guard let h = aviary_node_new(chainID) else {
-            throw AviaryError(message: "node creation failed")
+            throw AviaryError.last("node")
         }
         return Node(handle: h)
     }
@@ -947,7 +945,7 @@ public enum Aviary {
     public static func makeKeyStore(passphrase: String) throws -> KeyStore {
         ensureReady()
         guard let h = aviary_keystore_new(passphrase) else {
-            throw AviaryError(message: "keystore creation failed")
+            throw AviaryError.last("keystore")
         }
         return KeyStore(handle: h)
     }
@@ -956,7 +954,7 @@ public enum Aviary {
     public static func loadKeyStore(_ blob: Data) throws -> KeyStore {
         ensureReady()
         guard let h = blob.withC({ p, l in aviary_keystore_load(p, l) }) else {
-            throw AviaryError(message: "keystore load failed")
+            throw AviaryError.last("keystore load")
         }
         return KeyStore(handle: h)
     }
@@ -983,7 +981,7 @@ public final class KeyStore {
                 }
             }
         }
-        if rc != 0 { throw AviaryError(message: "keystore add account failed (locked?)") }
+        if rc != 0 { throw AviaryError.last("keystore add account") }
         return address
     }
 
@@ -1000,7 +998,7 @@ public final class KeyStore {
     /// Recover the master key from [passphrase]. Throws on a wrong passphrase.
     public func unlock(passphrase: String) throws {
         if aviary_keystore_unlock(h, passphrase) != 0 {
-            throw AviaryError(message: "keystore unlock failed")
+            throw AviaryError.last("keystore unlock")
         }
     }
 
@@ -1034,12 +1032,7 @@ public final class Node {
     /// Credit an address at genesis. Valid until the first block is produced
     /// (reads do NOT seal genesis); throws afterwards - never a silent no-op.
     public func credit(address: Data, amount: UInt64) throws {
-        let rc = address.withC { p, _ in aviary_node_credit(h, p, amount) }
-        if rc == 2 {
-            throw AviaryError(
-                message: "genesis is sealed (a block was produced); fund accounts with transfers")
-        }
-        if rc != 0 { throw AviaryError(message: "credit failed (status \(rc))") }
+        if address.withC({ p, _ in aviary_node_credit(h, p, amount) }) != 0 { throw AviaryError.last("credit") }
     }
 
     @discardableResult
@@ -1086,7 +1079,7 @@ public final class Node {
     public func produceBlock(timestamp: UInt64) throws -> UInt64 {
         var height: UInt64 = 0
         if aviary_node_produce_block(h, timestamp, &height) != 0 {
-            throw AviaryError(message: "produce_block failed")
+            throw AviaryError.last("produce block")
         }
         return height
     }
@@ -1135,8 +1128,10 @@ extension Data {
 func consume(_ result: AviaryBufferResult, _ op: String) throws -> Data {
     var r = result
     if r.buf.data == nil {
-        if let e = r.error { let m = String(cString: e); aviary_str_free(e); throw AviaryError(message: m) }
-        throw AviaryError(message: "\(op) failed")
+        let failure = AviaryError.last(op)
+        guard let e = r.error else { throw failure }
+        defer { aviary_str_free(e) }
+        throw AviaryError(message: String(cString: e), kind: failure.kind)
     }
     let data = Data(bytes: r.buf.data, count: r.buf.len)
     aviary_buffer_free(&r.buf)
@@ -1173,6 +1168,11 @@ extension Node {
     public func snapshot() throws -> Data { try consume(aviary_node_snapshot(h), "node_snapshot") }
     /// The encoded finalized block at height (1 based).
     public func blockAt(_ height: UInt64) throws -> Data { try consume(aviary_node_block_at(h, height), "node_block_at") }
+    /// Drops the finalized blocks below `height`, but never the newest, and returns how many. A node
+    /// keeps every block in memory until this is called. A snapshot taken afterwards still restores,
+    /// but not with `replay`.
+    @discardableResult
+    public func prune(below height: UInt64) -> UInt64 { aviary_node_prune(h, height) }
     /// Admits an already signed, encoded transaction; returns its txid.
     @discardableResult
     public func submitTx(_ encoded: Data) throws -> Data {
@@ -1215,7 +1215,7 @@ extension Aviary {
     public static func restoreNode(_ snapshot: Data, replay: Bool = false) throws -> Node {
         ensureReady()
         guard let raw = snapshot.withC({ p, l in replay ? aviary_node_restore_replay(p, l) : aviary_node_restore(p, l) }) else {
-            throw AviaryError(message: "node restore refused (malformed snapshot)") }
+            throw AviaryError.last("node restore") }
         return Node(handle: raw)
     }
     /// [count u32]([len u32][bytes]) repeated, decoded.
@@ -1281,7 +1281,7 @@ extension Aviary {
         public func setTransactions(_ encodedTxs: [Data]) throws {
             let blob = Aviary.blobList(encodedTxs)
             if blob.withC({ p, l in aviary_net_node_set_transactions(h, p, l) }) != 1 {
-                throw AviaryError(message: "net node: malformed transaction") }
+                throw AviaryError.last("net node transactions") }
         }
         public func start() throws -> Outbound { decodeOutbound(try consume(aviary_net_node_start(h), "net_node_start")) }
         public func onGossip(from: UInt32, payload: Data) throws -> Outbound {
@@ -1309,7 +1309,7 @@ extension Aviary {
                 let b = try consume(key.withC { p, _ in aviary_net_node_record(h, p) }, "net_node_record")
                 let leaf = try Aviary.decodeRecord(b, withKey: false)
                 return RecordEntry(owner: leaf.owner, version: leaf.version, value: leaf.value)
-            } catch let e as AviaryError where e.message.contains("no such record") { return nil }
+            } catch let e as AviaryError where e.kind == .notFound { return nil }
         }
         /// Record model networks: the next nonce an author must use.
         public func recordNonce(address: Data) -> UInt64 {
@@ -1327,7 +1327,7 @@ extension Aviary {
         let pk = blsKey?.publicKey ?? Data(), sk = blsKey?.secret ?? Data()
         guard let raw = genesis.withC({ gp, gl in pk.withC { pp, pl in sk.withC { sp, sl in
             aviary_net_node_new(gp, gl, me, pp, pl, sp, sl, timestamp) } } }) else {
-            throw AviaryError(message: "net node: malformed genesis or key") }
+            throw AviaryError.last("net node") }
         let node = NetNode(handle: raw)
         peers.forEach(node.addPeer)
         return node
@@ -1352,7 +1352,7 @@ extension Aviary {
         /// Initiator only: consumes the responder's reply. Throws when the responder does not verify.
         public func complete(reply: Data) throws {
             if reply.withC({ p, l in aviary_secure_complete(h, p, l) }) != 1 {
-                throw AviaryError(message: "secure session: responder refused") }
+                throw AviaryError.last("secure session") }
         }
         public var isOpen: Bool { aviary_secure_open(h) == 1 }
         public func peerIdentity() throws -> Data { try consume(aviary_secure_peer_identity(h), "secure_peer_identity") }
@@ -1364,7 +1364,7 @@ extension Aviary {
         ensureReady()
         guard let raw = responderKemPublic.withC({ rp, rl in sig.publicKey.withC { pp, pl in sig.secret.withC { sp, sl in
             aviary_secure_initiate(rp, rl, pp, pl, sp, sl) } } }) else {
-            throw AviaryError(message: "secure session: initiate failed") }
+            throw AviaryError.last("secure session") }
         return SecureSession(handle: raw)
     }
     /// Accepting side: consumes the initiator's first message under `me`; open at once.
@@ -1372,7 +1372,7 @@ extension Aviary {
         ensureReady()
         guard let raw = me.kem.publicKey.withC({ kp, kl in me.kem.secret.withC { ks, ksl in me.sig.publicKey.withC { sp, sl in me.sig.secret.withC { ss, ssl in firstMessage.withC { mp, ml in
             aviary_secure_accept(kp, kl, ks, ksl, sp, sl, ss, ssl, mp, ml) } } } } }) else {
-            throw AviaryError(message: "secure session: initiator refused") }
+            throw AviaryError.last("secure session") }
         return SecureSession(handle: raw)
     }
 }

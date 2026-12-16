@@ -360,7 +360,8 @@ handle has a finalizer, releasing twice is harmless, and `isReleased` tells
 you where you stand. The `withNode`, `withKeyStore` and `withTree` helpers
 release at the end of a scope. Errors are `AviaryException` with a
 `status` from the C ABI (`AviaryStatus.genesisSealed`, `badInput`,
-`failure`). The Argon2 bound custody calls have `Async` variants that run
+`notFound`, `outOfMemory`, `failure`) and the engine's reason. A node keeps
+every block in memory; `node.prune(height)` drops the old ones. The Argon2 bound custody calls have `Async` variants that run
 on a worker isolate.
 
 ## Testing

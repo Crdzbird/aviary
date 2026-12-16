@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Every failure carries the engine's reason and its kind. `AviaryStatus` gains
+  `notFound` and `outOfMemory`. Where a call threw a `StateError` or a fixed
+  text for something the engine refused, it now throws an `AviaryException`.
+- A node can drop old blocks: `Node.prune(height)`, which never drops the newest.
+  Until now a long running node kept every block in memory. A credential gate
+  can forget the admissions of past epochs: `CredentialGate.forgetAdmissionsBefore(epoch)`.
 - **Breaking:** the plugin carries its own engine and no longer depends on or
   re-exports `cipherbird`. An app that calls CipherBird adds `cipherbird` to
   its own pubspec; both run side by side.

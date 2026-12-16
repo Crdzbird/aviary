@@ -37,9 +37,7 @@ extension AviaryPersistence on Aviary {
             snapshot.length,
           ),
     );
-    if (h != nullptr) return Chain._(this, h);
-    final reason = chainSnapshotError(genesis, snapshot);
-    throw AviaryException('chain restore refused: $reason');
+    return Chain._(this, _requireHandle(h, 'chain restore'));
   }
 
   /// Rebuilds a family from the same [root] it was built from and a snapshot
@@ -58,9 +56,6 @@ extension AviaryPersistence on Aviary {
             snapshot.length,
           ),
     );
-    if (h == nullptr) {
-      throw const AviaryException('chain tree: restore refused');
-    }
-    return ChainTree._(this, h);
+    return ChainTree._(this, _requireHandle(h, 'chain tree restore'));
   }
 }

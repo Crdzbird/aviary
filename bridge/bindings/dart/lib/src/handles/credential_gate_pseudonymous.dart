@@ -63,4 +63,10 @@ extension CredentialGatePseudonymous on CredentialGate {
           1,
     ),
   );
+
+  /// Forgets the nyms admitted in epochs before [epoch] and returns how many.
+  /// Call it when an epoch ends: a gate otherwise keeps every one of them.
+  int forgetAdmissionsBefore(int epoch) => _bc.lib
+      .fn<_ForgetC>('aviary_credential_gate_forget_admissions')
+      .asFunction<_ForgetD>()(_h, epoch);
 }

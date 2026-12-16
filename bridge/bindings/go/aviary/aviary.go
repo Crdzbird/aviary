@@ -81,12 +81,15 @@ func bp(b []byte) *C.uint8_t {
 	return (*C.uint8_t)(unsafe.Pointer(&b[0]))
 }
 
-// takeBuf extracts a returned buffer into a Go slice, freeing it via the C ABI.
-func takeBuf(res C.AviaryBufferResult) ([]byte, error) {
+// takeBuf runs call and extracts the buffer it returns into a Go slice,
+// freeing it via the C ABI.
+func takeBuf(call func() C.AviaryBufferResult) ([]byte, error) {
+	defer pin()()
+	res := call()
 	if res.error != nil {
-		m := C.GoString(res.error)
+		err := &Error{Message: C.GoString(res.error), kind: lastKind()}
 		C.aviary_str_free(res.error)
-		return nil, errors.New(m)
+		return nil, err
 	}
 	if res.buf.data == nil {
 		return []byte{}, nil
@@ -99,17 +102,19 @@ func takeBuf(res C.AviaryBufferResult) ([]byte, error) {
 // Hash returns the BLAKE3-256 digest of msg.
 func Hash(msg []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_hash(bp(msg), C.size_t(len(msg))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_hash(bp(msg), C.size_t(len(msg))) })
 }
 
 // Txid returns the canonical transaction id (32 bytes) for the given fields.
 func Txid(version uint8, chainID uint64, body, author, signature []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_txid(
-		C.uint8_t(version), C.uint64_t(chainID),
-		bp(body), C.size_t(len(body)),
-		bp(author), C.size_t(len(author)),
-		bp(signature), C.size_t(len(signature))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_txid(
+			C.uint8_t(version), C.uint64_t(chainID),
+			bp(body), C.size_t(len(body)),
+			bp(author), C.size_t(len(author)),
+			bp(signature), C.size_t(len(signature)))
+	})
 }
 
 // HeaderHash returns the canonical block-header hash (32 bytes). parentHash,
@@ -117,11 +122,13 @@ func Txid(version uint8, chainID uint64, body, author, signature []byte) ([]byte
 func HeaderHash(version uint8, chainID, height uint64, parentHash []byte,
 	timestamp uint64, txRoot, stateRoot, consensus []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_header_hash(
-		C.uint8_t(version), C.uint64_t(chainID), C.uint64_t(height),
-		bp(parentHash), C.uint64_t(timestamp),
-		bp(txRoot), bp(stateRoot),
-		bp(consensus), C.size_t(len(consensus))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_header_hash(
+			C.uint8_t(version), C.uint64_t(chainID), C.uint64_t(height),
+			bp(parentHash), C.uint64_t(timestamp),
+			bp(txRoot), bp(stateRoot),
+			bp(consensus), C.size_t(len(consensus)))
+	})
 }
 
 // VerifyStateProof verifies a state-inclusion proof against a 32-byte stateRoot.

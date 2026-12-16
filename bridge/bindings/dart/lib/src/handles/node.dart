@@ -47,12 +47,7 @@ final class Node extends _NativeHandle {
       p[0],
       amount,
     );
-    if (rc == 0) return;
-    final status = AviaryStatus.fromCode(rc);
-    final why = status == AviaryStatus.genesisSealed
-        ? 'genesis is sealed; fund accounts with transfers'
-        : 'credit failed (status $rc)';
-    throw AviaryException(why, status);
+    if (rc != 0) throw _bc._failure('credit');
   });
 
   /// Produces the next block and returns its height.
@@ -62,7 +57,7 @@ final class Node extends _NativeHandle {
       final rc = _lib
           .fn<_ProduceC>('aviary_node_produce_block')
           .asFunction<_ProduceD>()(_h, timestamp, out);
-      if (rc != 0) throw const AviaryException('produce_block failed');
+      if (rc != 0) throw _bc._failure('produceBlock');
       return out.value;
     } finally {
       calloc.free(out);

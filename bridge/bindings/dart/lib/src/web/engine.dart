@@ -67,8 +67,9 @@ final class _Engine {
   AviaryException _error(int error, String op) {
     if (error == 0) return AviaryException('$op failed');
     final message = _string(error);
+    final status = AviaryStatus.fromCode(call('aviary_last_status', const []));
     call('aviary_str_free', [error]);
-    return AviaryException(message);
+    return AviaryException(message, status);
   }
 
   /// The static string the export [name] returns.

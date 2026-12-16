@@ -19,7 +19,7 @@ extension ChainPersistence on Chain {
     final rc = _bc.lib
         .fn<_IntOfHandleC>('aviary_chain_archive_enable')
         .asFunction<_IntOfHandleD>()(_h);
-    if (rc != 1) throw const AviaryException('the archive needs a BFT engine');
+    if (rc != 1) throw _bc._failure('enableArchive');
   }
 
   /// The archived height range, or null while the archive is empty.

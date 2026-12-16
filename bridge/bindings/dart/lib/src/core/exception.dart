@@ -29,7 +29,13 @@ enum AviaryStatus {
   genesisSealed(2),
 
   /// Malformed input: a wrong length, a missing value or a bad encoding.
-  badInput(3);
+  badInput(3),
+
+  /// The record, account, block or peer asked for does not exist.
+  notFound(4),
+
+  /// The engine ran out of memory.
+  outOfMemory(5);
 
   const AviaryStatus(this.code);
 

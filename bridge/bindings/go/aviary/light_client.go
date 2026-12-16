@@ -56,9 +56,10 @@ func NewLightClient(chainID uint64, validators []GenesisValidator, trustedHeader
 	if err != nil {
 		return nil, err
 	}
+	defer pin()()
 	h := C.aviary_light_client_new(C.uint64_t(chainID), bp(vs), C.size_t(len(vs)), bp(trustedHeader), C.size_t(len(trustedHeader)))
 	if h == nil {
-		return nil, errors.New("light client: malformed validator set or header")
+		return nil, lastError("light client")
 	}
 	return &LightClient{h}, nil
 }
@@ -68,12 +69,14 @@ func (l *LightClient) Free() {
 	C.aviary_light_client_free(l.h)
 	l.h = nil
 }
-func (l *LightClient) Height() uint64       { return uint64(C.aviary_light_client_height(l.h)) }
-func (l *LightClient) Tip() ([]byte, error) { return takeBuf(C.aviary_light_client_tip(l.h)) }
+func (l *LightClient) Height() uint64 { return uint64(C.aviary_light_client_height(l.h)) }
+func (l *LightClient) Tip() ([]byte, error) {
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_light_client_tip(l.h) })
+}
 
 // Validators is the set in force for the next header (follows rotations).
 func (l *LightClient) Validators() ([]GenesisValidator, error) {
-	blob, err := takeBuf(C.aviary_light_client_validators(l.h))
+	blob, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_light_client_validators(l.h) })
 	if err != nil {
 		return nil, err
 	}

@@ -22,7 +22,7 @@ public final class Aviary implements AutoCloseable {
             bbsKeygen, credPolicyEncode, credPolicyHash, credIssue, credPresent,
             credGateNew, credGateRevoke, credGateAdmit, credGateFree,
             credPolicyEncodeEx, membershipCommit, blindIssue, finalizeMembership,
-            credPresentPseud, credGateAdmitPseud, credGateRevokeNym, credGateNoteAdmission,
+            credPresentPseud, credGateAdmitPseud, credGateRevokeNym, credGateNoteAdmission, credGateForget,
             blsKeygen, bpEncode, bpHash, registryIds, genesisBuild, genesisCommitBp, genesisHash,
             chainAssemble, chainHeight, chainBlueprint, chainPropose, chainSeal, chainMine, chainSubmit, chainFree, chainDrainEvents, chainSetEventHook, chainMetrics,
             regAddEngine, regAddProposer,
@@ -36,7 +36,7 @@ public final class Aviary implements AutoCloseable {
             lcNew, lcAccept, lcAcceptSkipping, lcHeight, lcTip, lcValidators, lcSetTrust, lcSetMaxSkip, lcFree,
             treeNodeEncode, treeSpecError, treeBuild, treeChainIds, treeHeight, treeGenesis, treeTip, treePending, treeProduce,
             treeProve, treeVerify, treeSetTxSource, treeSetFinalized, treeFree;
-    private final NativeFunction nodeSetEventHook, nodeSnapshot, nodeRestore, nodeRestoreReplay, nodeNextNonce, nodeBlockAt, nodeSubmitTx, nodeSubmitKs,
+    private final NativeFunction nodeSetEventHook, nodeSnapshot, nodeRestore, nodeRestoreReplay, nodeNextNonce, nodeBlockAt, nodePrune, nodeSubmitTx, nodeSubmitKs,
             ksSign, ksPublicKey, ksHas, ksAddresses, ksLock,
             netNew, netAddPeer, netSetTxs, netStart, netOnGossip, netOnTimeout, netAdvance, netCommitted, netHeight,
             netPeerBanned, netReplayLog, netTip, netStateRoot, netBalance, netProve, netRecordH, netRecordNonceH, netProveRecordH, netFree, netDrainEvents, netSetEventHook, netMetrics,
@@ -125,6 +125,7 @@ public final class Aviary implements AutoCloseable {
         credGateAdmitPseud = new NativeFunction("aviary_credential_gate_admit_pseudonymous", BUFFER, ADDRESS, INT, ADDRESS, ADDRESS, LONG, ADDRESS, LONG, LONG);
         credGateRevokeNym = new NativeFunction("aviary_credential_gate_revoke_nym", VOID, ADDRESS, ADDRESS, LONG);
         credGateNoteAdmission = new NativeFunction("aviary_credential_gate_note_admission", INT, ADDRESS, INT, ADDRESS, ADDRESS, LONG);
+        credGateForget = new NativeFunction("aviary_credential_gate_forget_admissions", LONG, ADDRESS, INT);
         blsKeygen  = new NativeFunction("aviary_bls_keygen", BUFFER, ADDRESS, LONG);
         bpEncode   = new NativeFunction("aviary_blueprint_encode", BUFFER, ADDRESS, ADDRESS, ADDRESS, ADDRESS, LONG);
         bpHash     = new NativeFunction("aviary_blueprint_hash", BUFFER, ADDRESS, LONG);
@@ -235,6 +236,7 @@ public final class Aviary implements AutoCloseable {
         nodeRestoreReplay = new NativeFunction("aviary_node_restore_replay", ADDRESS, ADDRESS, LONG);
         nodeNextNonce = new NativeFunction("aviary_node_next_nonce", LONG, ADDRESS, ADDRESS);
         nodeBlockAt = new NativeFunction("aviary_node_block_at", BUFFER, ADDRESS, LONG);
+        nodePrune = new NativeFunction("aviary_node_prune", LONG, ADDRESS, LONG);
         nodeSubmitTx = new NativeFunction("aviary_node_submit_tx", BUFFER, ADDRESS, ADDRESS, LONG);
         nodeSubmitKs = new NativeFunction("aviary_node_submit_transfer_keystore", BUFFER, ADDRESS, ADDRESS, ADDRESS, ADDRESS, LONG, LONG, LONG);
         ksSign = new NativeFunction("aviary_keystore_sign_transfer", BUFFER, ADDRESS, LONG, ADDRESS, ADDRESS, LONG, LONG, LONG);
@@ -304,7 +306,7 @@ public final class Aviary implements AutoCloseable {
         chainArchivePrune = new NativeFunction("aviary_chain_archive_prune", LONG, ADDRESS, LONG);
         treeSnapshot = new NativeFunction("aviary_chain_tree_snapshot", BUFFER, ADDRESS);
         treeRestore = new NativeFunction("aviary_chain_tree_restore", ADDRESS, ADDRESS, LONG, ADDRESS, LONG);
-        try { if ((int) init.invoke() != 0) throw new IllegalStateException("init failed"); }
+        try { if ((int) init.invoke() != 0) throw LastFailure.of("init"); }
         catch (Throwable t) { throw failure(t); }
     }
 
@@ -423,7 +425,7 @@ public final class Aviary implements AutoCloseable {
             try {
                 raw = (long) thCerNew.invoke(groupPK, message, (long) message.length, roster, (long) roster.length);
             } catch (Throwable e) { throw failure(e); }
-            if (raw == 0) throw new IllegalStateException("threshold ceremony creation failed");
+            if (raw == 0) throw refused("threshold ceremony");
             h = new NativeHandle(raw, thCerFree);
         }
         /** Round 2 for a card using its round-1 nonces: a 32-byte share. */
@@ -646,6 +648,8 @@ public final class Aviary implements AutoCloseable {
             try { return (int) credGateNoteAdmission.invoke(h, epoch, scope, nym, (long) nym.length) == 1; }
             catch (Throwable e) { throw failure(e); }
         }
+        /** Forgets the nyms admitted in epochs before epoch and returns how many. Call it when an epoch ends. */
+        public long forgetAdmissionsBefore(int epoch) { try { return (long) credGateForget.invoke(h, epoch); } catch (Throwable t) { throw failure(t); } }
         @Override public void close() { h.close(); }
     }
     public CredentialGate newCredentialGate(CredentialPolicy policy) { return new CredentialGate(policy); }
@@ -784,7 +788,7 @@ public final class Aviary implements AutoCloseable {
         /** The committed record at key, or null when none exists (record model chains only). */
         public RecordEntry record(byte[] key) {
             try { return decodeRecord(call(chainRecord, h, key), false).entry(); }
-            catch (RuntimeException e) { if (String.valueOf(e.getMessage()).contains("no such record")) return null; throw e; }
+            catch (AviaryException e) { if (e.status() == AviaryException.Status.NOT_FOUND) return null; throw e; }
         }
         /** The next nonce an author must use on this record chain, counting queued writes. */
         public long recordNonce(byte[] address) { try { return (long) chainRecordNonce.invoke(h, address); } catch (Throwable e) { throw failure(e); } }
@@ -860,7 +864,7 @@ public final class Aviary implements AutoCloseable {
             byte[] vs = encodeValidatorSet(validators);
             long raw;
             try { raw = (long) lcNew.invoke(chainId, vs, (long) vs.length, trustedHeader, (long) trustedHeader.length); } catch (Throwable e) { throw failure(e); }
-            if (raw == 0) throw new IllegalArgumentException("light client: malformed validator set or header");
+            if (raw == 0) throw refused("light client");
             h = new NativeHandle(raw, lcFree);
         }
         public long height() { try { return (long) lcHeight.invoke(h); } catch (Throwable e) { throw failure(e); } }
@@ -931,11 +935,9 @@ public final class Aviary implements AutoCloseable {
         public java.util.function.BiFunction<Long, Long, byte[][]> txSource;
         ChainTree(TreeNode root) {
             byte[] spec = encodeTreeNode(root);
-            String err = chainTreeSpecError(spec);
-            if (!err.isEmpty()) throw new IllegalArgumentException("chain tree: " + err);
             long raw;
             try { raw = (long) treeBuild.invoke(spec, (long) spec.length); } catch (Throwable e) { throw failure(e); }
-            if (raw == 0) throw new IllegalArgumentException("chain tree: build rejected (unknown mixture or posture-forbidden engine)");
+            if (raw == 0) throw refused("chain tree");
             h = new NativeHandle(raw, treeFree);
             hooks = attachHooks();
         }
@@ -943,7 +945,7 @@ public final class Aviary implements AutoCloseable {
             byte[] spec = encodeTreeNode(root);
             long raw;
             try { raw = (long) treeRestore.invoke(spec, (long) spec.length, snapshot, (long) snapshot.length); } catch (Throwable e) { throw failure(e); }
-            if (raw == 0) throw new IllegalArgumentException("chain tree: restore refused (another family, or a malformed snapshot)");
+            if (raw == 0) throw refused("chain tree restore");
             h = new NativeHandle(raw, treeFree);
             hooks = attachHooks();
         }
@@ -1127,14 +1129,13 @@ public final class Aviary implements AutoCloseable {
         try { return (int) subchainProofV2Verify.invoke(parentSubchainRoot, proof, (long) proof.length) == 1; } catch (Throwable e) { throw failure(e); }
     }
 
-    /** Rebuild a chain from the genesis it was assembled from and a Chain snapshot, as validator me. Throws IllegalArgumentException with the reason on a refused snapshot. */
+    /** Rebuild a chain from the genesis it was assembled from and a Chain snapshot, as validator me. Throws AviaryException with the reason on a refused snapshot. */
     public Chain restoreChain(byte[] genesis, int me, byte[] blsPub, byte[] blsSec, byte[] snapshot) {
         long h;
         try { h = (long) chainRestoreH.invoke(genesis, (long) genesis.length, me, blsPub, (long) blsPub.length, blsSec, (long) blsSec.length, snapshot, (long) snapshot.length); }
         catch (Throwable e) { throw failure(e); }
-        if (h != 0) return new Chain(h);
-        String reason = chainSnapshotError(genesis, snapshot);
-        throw new IllegalArgumentException(reason.isEmpty() ? "chain restore refused" : "chain restore refused: " + reason);
+        if (h == 0) throw refused("chain restore refused");
+        return new Chain(h);
     }
     /** Why restoreChain would refuse a snapshot under a genesis; the empty string means it would be accepted. */
     public String chainSnapshotError(byte[] genesis, byte[] snapshot) {
@@ -1206,7 +1207,7 @@ public final class Aviary implements AutoCloseable {
     public Node createNode(long chainId) {
         try {
             long h = (long) nodeNew.invoke(chainId);
-            if (h == 0) throw new IllegalStateException("node create failed");
+            if (h == 0) throw LastFailure.of("node");
             return new Node(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1215,7 +1216,7 @@ public final class Aviary implements AutoCloseable {
     public KeyStore createKeyStore(String passphrase) {
         try {
             long h = (long) ksNew.invoke(passphrase);
-            if (h == 0) throw new IllegalStateException("keystore create failed");
+            if (h == 0) throw LastFailure.of("keystore");
             return new KeyStore(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1224,7 +1225,7 @@ public final class Aviary implements AutoCloseable {
     public KeyStore loadKeyStore(byte[] blob) {
         try {
             long h = (long) ksLoad.invoke(blob, (long) blob.length);
-            if (h == 0) throw new IllegalStateException("keystore load failed");
+            if (h == 0) throw LastFailure.of("keystore load");
             return new KeyStore(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1239,7 +1240,7 @@ public final class Aviary implements AutoCloseable {
             try {
                 byte[] address = new byte[32];
                 int rc = (int) ksAdd.invoke(ks, pub, (long) pub.length, secret, (long) secret.length, new NativeOut(address));
-                if (rc != 0) throw new IllegalStateException("keystore add account failed (locked?)");
+                if (rc != 0) throw LastFailure.of("keystore add account");
                 return address;
             } catch (Throwable t) { throw failure(t); }
         }
@@ -1260,7 +1261,7 @@ public final class Aviary implements AutoCloseable {
         public void unlock(String passphrase) {
             try {
                 if ((int) ksUnlock.invoke(ks, passphrase) != 0) {
-                    throw new IllegalStateException("keystore unlock failed");
+                    throw LastFailure.of("keystore unlock");
                 }
             } catch (Throwable t) { throw failure(t); }
         }
@@ -1323,12 +1324,8 @@ public final class Aviary implements AutoCloseable {
         // Valid until the first block is produced (reads do NOT seal genesis);
         // throws afterwards - never a silent no-op.
         public void credit(byte[] address, long amount) {
-            int rc;
-            try { rc = (int) credit.invoke(node, address, amount); }
+            try { if ((int) credit.invoke(node, address, amount) != 0) throw LastFailure.of("credit"); }
             catch (Throwable t) { throw failure(t); }
-            if (rc == 2) throw new IllegalStateException(
-                "genesis is sealed (a block was produced); fund accounts with transfers");
-            if (rc != 0) throw new RuntimeException("credit failed (status " + rc + ")");
         }
         public byte[] submitTransfer(byte[] secret, byte[] to, long amount, long n) {
             try { return (byte[]) submit.invoke(node, secret, (long) secret.length, to, amount, n); }
@@ -1342,7 +1339,7 @@ public final class Aviary implements AutoCloseable {
         public long produceBlock(long ts) {
             try {
                 long[] height = new long[1];
-                if ((int) produce.invoke(node, ts, new NativeOut(height)) != 0) throw new IllegalStateException("produce failed");
+                if ((int) produce.invoke(node, ts, new NativeOut(height)) != 0) throw LastFailure.of("produce block");
                 return height[0];
             } catch (Throwable t) { throw failure(t); }
         }
@@ -1363,6 +1360,12 @@ public final class Aviary implements AutoCloseable {
         public byte[] snapshot() { return invokeRes(nodeSnapshot, node); }
         /** The encoded finalized block at height (1 based). */
         public byte[] blockAt(long height) { return call(nodeBlockAt, node, height); }
+        /**
+         * Drops the finalized blocks below height, but never the newest, and returns how many. A node
+         * keeps every block in memory until this is called. A snapshot taken afterwards still
+         * restores, but not with replay.
+         */
+        public long prune(long height) { try { return (long) nodePrune.invoke(node, height); } catch (Throwable t) { throw failure(t); } }
         /** Admits an already signed, encoded transaction; returns its txid. */
         public byte[] submitTx(byte[] encoded) { return call(nodeSubmitTx, node, encoded, (long) encoded.length); }
         /** Signs a transfer from the key store account at from and admits it; the secret never leaves the engine. */
@@ -1389,7 +1392,7 @@ public final class Aviary implements AutoCloseable {
     public Node restoreNode(byte[] snapshot, boolean replay) {
         try {
             long h = (long) (replay ? nodeRestoreReplay : nodeRestore).invoke(snapshot, (long) snapshot.length);
-            if (h == 0) throw new IllegalArgumentException("node restore refused (malformed snapshot)");
+            if (h == 0) throw LastFailure.of("node restore");
             return new Node(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1442,7 +1445,7 @@ public final class Aviary implements AutoCloseable {
         /** Encoded transactions this node proposes at the current height; cleared when it commits, so set the next height's list before advance. */
         public void setTransactions(byte[][] encodedTxs) {
             byte[] blob = blobList(encodedTxs);
-            try { if ((int) netSetTxs.invoke(h, blob, (long) blob.length) != 1) throw new IllegalArgumentException("net node: malformed transaction"); }
+            try { if ((int) netSetTxs.invoke(h, blob, (long) blob.length) != 1) throw LastFailure.of("net node transactions"); }
             catch (Throwable t) { throw failure(t); }
         }
         public Outbound start() { return decodeOutbound(invokeRes(netStart, h)); }
@@ -1460,7 +1463,7 @@ public final class Aviary implements AutoCloseable {
         /** Record model networks: the committed record at key, or null. */
         public RecordEntry record(byte[] key) {
             try { return decodeRecord(call(netRecordH, h, key), false).entry(); }
-            catch (RuntimeException e) { if (String.valueOf(e.getMessage()).contains("no such record")) return null; throw e; }
+            catch (AviaryException e) { if (e.status() == AviaryException.Status.NOT_FOUND) return null; throw e; }
         }
         /** Record model networks: the next nonce an author must use. */
         public long recordNonce(byte[] address) { try { return (long) netRecordNonceH.invoke(h, address); } catch (Throwable t) { throw failure(t); } }
@@ -1484,7 +1487,7 @@ public final class Aviary implements AutoCloseable {
         byte[] pk = blsKey == null ? new byte[0] : blsKey.publicKey(), sk = blsKey == null ? new byte[0] : blsKey.secret();
         try {
             long h = (long) netNew.invoke(genesis, (long) genesis.length, me, pk, (long) pk.length, sk, (long) sk.length, timestamp);
-            if (h == 0) throw new IllegalArgumentException("net node: malformed genesis or key");
+            if (h == 0) throw LastFailure.of("net node");
             return new NetNode(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1518,7 +1521,7 @@ public final class Aviary implements AutoCloseable {
     public AddressBook decodeAddressBook(byte[] encoded) {
         try {
             long b = (long) bookDecode.invoke(encoded, (long) encoded.length);
-            if (b == 0) throw new IllegalArgumentException("address book: malformed encoding");
+            if (b == 0) throw LastFailure.of("address book");
             return new AddressBook(b);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1528,14 +1531,14 @@ public final class Aviary implements AutoCloseable {
         private final NativeHandle h;
         private AddressBook(long raw) { h = new NativeHandle(raw, bookFree); }
         public void add(byte[] record) {
-            try { if ((int) bookAdd.invoke(h, record, (long) record.length) != 0) throw new IllegalArgumentException("address book: malformed record"); }
+            try { if ((int) bookAdd.invoke(h, record, (long) record.length) != 0) throw LastFailure.of("address book"); }
             catch (Throwable t) { throw failure(t); }
         }
         /** Learns the verified records of an encoded book that are not yet known; returns how many were added. */
         public int merge(byte[] encoded) {
             try {
                 long n = (long) bookMerge.invoke(h, encoded, (long) encoded.length);
-                if (n < 0) throw new IllegalArgumentException("address book: malformed book");
+                if (n < 0) throw LastFailure.of("address book");
                 return (int) n;
             } catch (Throwable t) { throw failure(t); }
         }
@@ -1573,11 +1576,11 @@ public final class Aviary implements AutoCloseable {
         private final NativeHandle h;
         private NoiseSession(Aviary bc, long raw) { this.bc = bc; h = new NativeHandle(raw, bc.noiseFree); }
         static NoiseSession of(Aviary bc, long h) {
-            if (h == 0) throw new IllegalArgumentException("noise: session refused");
+            if (h == 0) throw refused("noise session");
             return new NoiseSession(bc, h);
         }
         private void check(NativeFunction mh, byte[] in, String what) {
-            try { if ((int) mh.invoke(h, in, (long) in.length) != 0) throw new IllegalArgumentException("noise: " + what); }
+            try { if ((int) mh.invoke(h, in, (long) in.length) != 0) throw LastFailure.of("noise: " + what); }
             catch (Throwable t) { throw failure(t); }
         }
         public byte[] handshakeMessage() { return bc.invokeRes(bc.noiseMessage, h); }
@@ -1656,7 +1659,7 @@ public final class Aviary implements AutoCloseable {
         public byte[] handshakeMessage() { return invokeRes(secHandshake, h); }
         /** Initiator only: consumes the responder's reply. Throws when the responder does not verify. */
         public void complete(byte[] reply) {
-            try { if ((int) secComplete.invoke(h, reply, (long) reply.length) != 1) throw new IllegalArgumentException("secure session: responder refused"); }
+            try { if ((int) secComplete.invoke(h, reply, (long) reply.length) != 1) throw LastFailure.of("secure session"); }
             catch (Throwable t) { throw failure(t); }
         }
         public boolean open() { try { return (int) secOpen.invoke(h) == 1; } catch (Throwable t) { throw failure(t); } }
@@ -1670,7 +1673,7 @@ public final class Aviary implements AutoCloseable {
         try {
             long h = (long) secInitiate.invoke(responderKemPublic, (long) responderKemPublic.length,
                     sig.publicKey(), (long) sig.publicKey().length, sig.secret(), (long) sig.secret().length);
-            if (h == 0) throw new IllegalArgumentException("secure session: initiate failed");
+            if (h == 0) throw LastFailure.of("secure session");
             return new SecureSession(h);
         } catch (Throwable t) { throw failure(t); }
     }
@@ -1681,12 +1684,15 @@ public final class Aviary implements AutoCloseable {
                     me.kem().publicKey(), (long) me.kem().publicKey().length, me.kem().secret(), (long) me.kem().secret().length,
                     me.sig().publicKey(), (long) me.sig().publicKey().length, me.sig().secret(), (long) me.sig().secret().length,
                     firstMessage, (long) firstMessage.length);
-            if (h == 0) throw new IllegalArgumentException("secure session: initiator refused");
+            if (h == 0) throw LastFailure.of("secure session");
             return new SecureSession(h);
         } catch (Throwable t) { throw failure(t); }
     }
 
     // -- Plumbing --------------------------------------------------------------
+    private static RuntimeException refused(String what) {
+        try { return LastFailure.of(what); } catch (Throwable t) { return failure(t); }
+    }
     /** What a failed call throws: the engine's own exception when there is one, never wrapped in another. */
     private static RuntimeException failure(Throwable t) {
         if (t instanceof Error e) throw e;

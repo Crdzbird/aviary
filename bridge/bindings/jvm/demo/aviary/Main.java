@@ -342,7 +342,7 @@ public final class Main {
                         lc2.setMaxSkip(0);
                         try { lc2.syncTo(cps.get(3L), 3, hh -> null); throw new IllegalStateException("unavailable checkpoint must fail"); } catch (IllegalStateException e) { if (!e.getMessage().contains("unavailable")) throw e; }
                     }
-                    try { bc.newLightClient(8, java.util.List.of(), gh); throw new IllegalStateException("empty set must be refused"); } catch (IllegalArgumentException expected) {}
+                    try { bc.newLightClient(8, java.util.List.of(), gh); throw new IllegalStateException("empty set must be refused"); } catch (AviaryException expected) {}
                 }
             }
             System.out.println("light-client-skip OK");
@@ -359,9 +359,9 @@ public final class Main {
                     var sib = new Aviary.TreeNode(43).validators(new byte[][]{k30[0]}, new byte[][]{k30[1]}, new long[]{1});
                     var r = new Aviary.TreeNode(1).validators(new byte[][]{k1[0]}, new byte[][]{k1[1]}, new long[]{1}).child(ch).child(sib); r.blueprint = pos; return r;
                 };
-                try { var d = mkRoot.get(); d.children.get(1).chainId = 42; bc.buildChainTree(d); throw new IllegalStateException("duplicate id must be refused"); } catch (IllegalArgumentException expected) {}
-                try { var d = mkRoot.get(); d.children.get(0).blueprint = pos; bc.buildChainTree(d); throw new IllegalStateException("PoS child must be refused"); } catch (IllegalArgumentException expected) {}
-                try { var d = mkRoot.get(); d.blueprint = bc.new Blueprint("no-such-engine", "account", "", null); bc.buildChainTree(d); throw new IllegalStateException("unknown engine must be refused"); } catch (IllegalArgumentException expected) {}
+                try { var d = mkRoot.get(); d.children.get(1).chainId = 42; bc.buildChainTree(d); throw new IllegalStateException("duplicate id must be refused"); } catch (AviaryException expected) {}
+                try { var d = mkRoot.get(); d.children.get(0).blueprint = pos; bc.buildChainTree(d); throw new IllegalStateException("PoS child must be refused"); } catch (AviaryException expected) {}
+                try { var d = mkRoot.get(); d.blueprint = bc.new Blueprint("no-such-engine", "account", "", null); bc.buildChainTree(d); throw new IllegalStateException("unknown engine must be refused"); } catch (AviaryException expected) {}
                 try (var tree = bc.buildChainTree(mkRoot.get())) {
                     if (!java.util.Arrays.equals(tree.chainIds(), new long[]{1, 42, 420, 43})) throw new IllegalStateException("pre-order ids");
                     var finalized = new java.util.HashMap<Long, Integer>();
@@ -402,7 +402,7 @@ public final class Main {
                     back.submitTransfer(a.secret(), b.address(), 1, back.nextNonce(a.address()));
                     if (back.produceBlock(3) != 3) throw new IllegalStateException("restored node keeps producing");
                 }
-                try { bc.restoreNode(new byte[]{1, 2, 3}); throw new IllegalStateException("garbage snapshot accepted"); } catch (IllegalArgumentException expected) {}
+                try { bc.restoreNode(new byte[]{1, 2, 3}); throw new IllegalStateException("garbage snapshot accepted"); } catch (AviaryException expected) {}
                 src.close();
             }
             System.out.println("persistence OK");
@@ -521,7 +521,7 @@ public final class Main {
                 mesh.advance();
                 if (!mesh.settle(0, 1, 2, 3)) throw new IllegalStateException("mesh settle 2");
                 if (nodes.stream().anyMatch(nn -> nn.height() != 2)) throw new IllegalStateException("mesh height 2");
-                try { nodes.get(0).setTransactions(new byte[][]{{1, 2}}); throw new IllegalStateException("malformed tx accepted"); } catch (IllegalArgumentException expected) {}
+                try { nodes.get(0).setTransactions(new byte[][]{{1, 2}}); throw new IllegalStateException("malformed tx accepted"); } catch (AviaryException expected) {}
                 if (!nodes.get(2).drainEvents().contains("block_finalized")) throw new IllegalStateException("net events");
                 String nm = nodes.get(2).metrics();
                 if (!nm.contains("aviary_gossip_received_total") || !nm.contains("aviary_chain_height")) throw new IllegalStateException("net metrics " + nm);
@@ -557,7 +557,7 @@ public final class Main {
                     if (!new String(resp.decrypt(init.encrypt("hello".getBytes())), java.nio.charset.StandardCharsets.UTF_8).equals("hello")) throw new IllegalStateException("round trip");
                     byte[] frame = init.encrypt(new byte[]{1}); frame[frame.length - 1] ^= 1;
                     try { resp.decrypt(frame); throw new IllegalStateException("tampered frame accepted"); } catch (RuntimeException expected) { if (expected instanceof IllegalStateException) throw expected; }
-                    try { bc.acceptSecureSession(ia, init.handshakeMessage()); throw new IllegalStateException("wrong identity accepted"); } catch (IllegalArgumentException expected) {}
+                    try { bc.acceptSecureSession(ia, init.handshakeMessage()); throw new IllegalStateException("wrong identity accepted"); } catch (AviaryException expected) {}
                 }
             }
             System.out.println("network + secure session OK");
@@ -594,6 +594,7 @@ public final class Main {
 
             DynamicSubchainChecks.run(bc);
             LifecycleChecks.run(bc);
+            FailureChecks.run(bc);
 
             System.out.println("\nALL GOOD");
         }

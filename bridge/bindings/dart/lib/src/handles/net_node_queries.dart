@@ -54,7 +54,7 @@ extension NetNodeQueries on NetNode {
           )
           as RecordEntry;
     } on AviaryException catch (e) {
-      if (e.message.contains('no such record')) return null;
+      if (e.status == AviaryStatus.notFound) return null;
       rethrow;
     }
   }

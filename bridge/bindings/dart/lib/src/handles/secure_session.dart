@@ -41,12 +41,7 @@ final class SecureSession extends _NativeHandle {
           .fn<_HandleBytesIntC>('aviary_secure_complete')
           .asFunction<_HandleBytesIntD>()(_h, p[0], reply.length),
     );
-    if (ok != 1) {
-      throw const AviaryException(
-        'secure session: responder refused',
-        AviaryStatus.badInput,
-      );
-    }
+    if (ok != 1) throw _bc._failure('secure complete');
   }
 
   /// Whether both directions are ready.

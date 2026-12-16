@@ -36,7 +36,7 @@ func encodeBlobList(items [][]byte) []byte {
 // registers a child by (it does not depend on the child's parent binding).
 func GenesisHeader(genesis []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_genesis_header(bp(genesis), C.size_t(len(genesis))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_genesis_header(bp(genesis), C.size_t(len(genesis))) })
 }
 
 // ChildRegistration registers one child at a parent's genesis.
@@ -59,9 +59,11 @@ func (r ChildRegistration) Encode() ([]byte, error) {
 		pks = append(pks, v.PublicKey...)
 		powers = append(powers, v.Power)
 	}
-	return takeBuf(C.aviary_child_registration_encode(C.uint64_t(r.ChainID),
-		bp(r.GenesisHeader), C.size_t(len(r.GenesisHeader)),
-		bp(pks), u64p(powers), C.size_t(len(r.Validators)), C.uint8_t(r.MaxDepth)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_child_registration_encode(C.uint64_t(r.ChainID),
+			bp(r.GenesisHeader), C.size_t(len(r.GenesisHeader)),
+			bp(pks), u64p(powers), C.size_t(len(r.Validators)), C.uint8_t(r.MaxDepth))
+	})
 }
 
 // SubchainPolicy is a parent's genesis-committed policy. 0 = unlimited for the
@@ -86,15 +88,19 @@ func (p SubchainPolicy) Encode() ([]byte, error) {
 		regs = append(regs, e)
 	}
 	blob := encodeBlobList(regs)
-	return takeBuf(C.aviary_subchain_policy_encode(C.uint16_t(p.MaxChildren), C.uint8_t(p.MaxDepth),
-		C.uint16_t(p.MaxAnchorsPerBlock), C.uint16_t(p.MaxHeadersPerAnchor), bp(blob), C.size_t(len(blob))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_policy_encode(C.uint16_t(p.MaxChildren), C.uint8_t(p.MaxDepth),
+			C.uint16_t(p.MaxAnchorsPerBlock), C.uint16_t(p.MaxHeadersPerAnchor), bp(blob), C.size_t(len(blob)))
+	})
 }
 
 // CommitSubchainPolicy commits a policy into a genesis (this chain becomes a
 // PARENT; its hash changes). Fails on a structurally invalid policy.
 func CommitSubchainPolicy(genesis []byte, policy []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_genesis_commit_subchain_policy(bp(genesis), C.size_t(len(genesis)), bp(policy), C.size_t(len(policy))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_genesis_commit_subchain_policy(bp(genesis), C.size_t(len(genesis)), bp(policy), C.size_t(len(policy)))
+	})
 }
 
 // CommitParentBinding binds a child genesis to its parent (id + 32-byte parent
@@ -104,46 +110,54 @@ func CommitParentBinding(genesis []byte, parentChainID uint64, parentGenesisHash
 	if len(parentGenesisHash) != 32 {
 		return nil, errors.New("binding: parent genesis hash must be 32 bytes")
 	}
-	return takeBuf(C.aviary_genesis_commit_parent_binding(bp(genesis), C.size_t(len(genesis)), C.uint64_t(parentChainID), bp(parentGenesisHash)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_genesis_commit_parent_binding(bp(genesis), C.size_t(len(genesis)), C.uint64_t(parentChainID), bp(parentGenesisHash))
+	})
 }
 
 // BlockHeader extracts the encoded header of an encoded block.
 func BlockHeader(block []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_block_header(bp(block), C.size_t(len(block))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_block_header(bp(block), C.size_t(len(block))) })
 }
 
 // HeaderSubchainRoot is a header's 32-byte subchain root (zero below v3).
 func HeaderSubchainRoot(header []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_header_subchain_root(bp(header), C.size_t(len(header))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_header_subchain_root(bp(header), C.size_t(len(header))) })
 }
 
 // CertifiedHeader pairs a child header with the certificate that finalized it.
 func CertifiedHeader(header, certificate []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_certified_header_encode(bp(header), C.size_t(len(header)), bp(certificate), C.size_t(len(certificate))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_certified_header_encode(bp(header), C.size_t(len(header)), bp(certificate), C.size_t(len(certificate)))
+	})
 }
 
 // EncodeAnchor builds an anchor: one child's CONSECUTIVE certified headers.
 func EncodeAnchor(childChainID uint64, certifiedHeaders [][]byte) ([]byte, error) {
 	ensure()
 	blob := encodeBlobList(certifiedHeaders)
-	return takeBuf(C.aviary_anchor_encode(C.uint64_t(childChainID), bp(blob), C.size_t(len(blob))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_anchor_encode(C.uint64_t(childChainID), bp(blob), C.size_t(len(blob)))
+	})
 }
 
 // ProposeAnchored proposes the next block on a PARENT chain, anchoring the
 // given anchors (ascending child id). Errors if any anchor is invalid.
 func (c *Chain) ProposeAnchored(timestamp uint64, anchors [][]byte) ([]byte, error) {
 	blob := encodeBlobList(anchors)
-	return takeBuf(C.aviary_chain_propose_anchored(c.h, C.uint64_t(timestamp), bp(blob), C.size_t(len(blob))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_chain_propose_anchored(c.h, C.uint64_t(timestamp), bp(blob), C.size_t(len(blob)))
+	})
 }
 
 // Certify (BFT engines) aggregates this validator's precommit into a commit
 // certificate for block - the justification for Submit and what a parent
 // anchors. Errors if the engine is not BFT or this validator alone lacks quorum.
 func (c *Chain) Certify(block []byte) ([]byte, error) {
-	return takeBuf(C.aviary_chain_certify(c.h, bp(block), C.size_t(len(block))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_certify(c.h, bp(block), C.size_t(len(block))) })
 }
 
 // ScheduleValidators (BFT) schedules a coordinated validator-set change: the
@@ -167,7 +181,7 @@ func (c *Chain) ScheduleValidators(validators []GenesisValidator) error {
 
 // Validators is the set in force for the next block (BFT).
 func (c *Chain) Validators() ([]GenesisValidator, error) {
-	blob, err := takeBuf(C.aviary_chain_validators(c.h))
+	blob, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_validators(c.h) })
 	if err != nil {
 		return nil, err
 	}
@@ -201,12 +215,12 @@ func decodeValidatorSet(blob []byte) ([]GenesisValidator, error) {
 
 // ChildTip is a parent's last anchored header for a child.
 func (c *Chain) ChildTip(childChainID uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_child_tip(c.h, C.uint64_t(childChainID)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_child_tip(c.h, C.uint64_t(childChainID)) })
 }
 
 // SubchainHop is a proof hop from this parent's current registry into a child.
 func (c *Chain) SubchainHop(childChainID uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_subchain_hop(c.h, C.uint64_t(childChainID)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_subchain_hop(c.h, C.uint64_t(childChainID)) })
 }
 
 // ProveAccount is a state-inclusion proof for a 32-byte address on this
@@ -215,7 +229,7 @@ func (c *Chain) ProveAccount(address []byte) ([]byte, error) {
 	if len(address) != 32 {
 		return nil, errors.New("prove: address must be 32 bytes")
 	}
-	return takeBuf(C.aviary_chain_prove_account(c.h, bp(address)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_prove_account(c.h, bp(address)) })
 }
 
 // EncodeSubchainProof builds a cross-chain proof from hops (parent -> ... -> the
@@ -223,7 +237,9 @@ func (c *Chain) ProveAccount(address []byte) ([]byte, error) {
 func EncodeSubchainProof(hops [][]byte, stateProof []byte) ([]byte, error) {
 	ensure()
 	blob := encodeBlobList(hops)
-	return takeBuf(C.aviary_subchain_proof_encode(bp(blob), C.size_t(len(blob)), bp(stateProof), C.size_t(len(stateProof))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_proof_encode(bp(blob), C.size_t(len(blob)), bp(stateProof), C.size_t(len(stateProof)))
+	})
 }
 
 // VerifySubchainProof reports whether proof is committed under the parent's

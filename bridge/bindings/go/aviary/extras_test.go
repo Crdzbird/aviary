@@ -2,7 +2,10 @@ package aviary_test
 
 import (
 	"bytes"
+	"errors"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
@@ -293,5 +296,68 @@ func TestFreeTwiceAndUseAfterFree(t *testing.T) {
 	store.Free()
 	if _, err := store.Reveal(make([]byte, 32)); err == nil {
 		t.Fatal("a freed store must refuse to reveal")
+	}
+}
+
+func TestFailuresSayWhy(t *testing.T) {
+	n := bc.NewNode(0x7710)
+	defer n.Free()
+	if _, err := n.BlockAt(9); !errors.Is(err, bc.ErrNotFound) {
+		t.Fatalf("missing block: %v", err)
+	}
+	if _, err := bc.LoadKeyStore([]byte{1, 2, 3}); !errors.Is(err, bc.ErrBadInput) || err.Error() == "keystore load failed" {
+		t.Fatalf("garbage key store: %v", err)
+	}
+	if _, err := bc.AssembleChain([]byte{1}, 0, nil, nil); !errors.Is(err, bc.ErrRejected) || !errors.Is(err, bc.ErrBadInput) {
+		t.Fatalf("garbage genesis: %v", err)
+	}
+	var wait sync.WaitGroup
+	for i := 0; i < 64; i++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			mine := bc.NewNode(uint64(i))
+			defer mine.Free()
+			for round := 0; round < 200; round++ {
+				if _, err := mine.BlockAt(1); !errors.Is(err, bc.ErrNotFound) {
+					t.Errorf("missing block on goroutine %d: %v", i, err)
+					return
+				}
+				runtime.Gosched()
+			}
+		}()
+	}
+	wait.Wait()
+}
+
+func TestPrune(t *testing.T) {
+	must := ok(t)
+	n := bc.NewNode(0x7711)
+	defer n.Free()
+	sec, _, from, _ := n.NewAccount()
+	_, _, to, _ := n.NewAccount()
+	if err := n.Credit(from, 100); err != nil {
+		t.Fatal(err)
+	}
+	for i := uint64(0); i < 5; i++ {
+		must(n.SubmitTransfer(sec, to, 1, i))
+		if _, err := n.ProduceBlock(i + 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if dropped := n.Prune(4); dropped != 3 {
+		t.Fatalf("dropped %d blocks", dropped)
+	}
+	if _, err := n.BlockAt(3); !errors.Is(err, bc.ErrNotFound) {
+		t.Fatalf("pruned block: %v", err)
+	}
+	snapshot := must(n.Snapshot())
+	back, err := bc.RestoreNode(snapshot)
+	if err != nil || back.Height() != 5 {
+		t.Fatalf("restore after pruning: %v", err)
+	}
+	defer back.Free()
+	if _, err := bc.RestoreNodeReplay(snapshot); err == nil || !strings.Contains(err.Error(), "pruned") {
+		t.Fatalf("replay after pruning: %v", err)
 	}
 }

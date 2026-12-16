@@ -28,7 +28,7 @@ extension ChainBlocks on Chain {
     final block = propose(timestamp);
     final justification = (justify ?? certify)(block);
     if (!submit(block, justification)) {
-      throw const AviaryException('block refused');
+      throw _bc._failure('block');
     }
     return block;
   }

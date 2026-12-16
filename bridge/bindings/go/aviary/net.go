@@ -54,10 +54,11 @@ type NetNode struct {
 // Observer; bls keys may then be nil).
 func NewNetNode(genesis []byte, me uint32, blsPublic, blsSecret []byte, timestamp uint64) (*NetNode, error) {
 	ensure()
+	defer pin()()
 	h := C.aviary_net_node_new(bp(genesis), C.size_t(len(genesis)), C.uint32_t(me),
 		bp(blsPublic), C.size_t(len(blsPublic)), bp(blsSecret), C.size_t(len(blsSecret)), C.uint64_t(timestamp))
 	if h == nil {
-		return nil, errors.New("net node: malformed genesis or key")
+		return nil, lastError("net node")
 	}
 	return &NetNode{h: h}, nil
 }
@@ -80,8 +81,9 @@ func (n *NetNode) AddPeer(peer uint32) { C.aviary_net_node_add_peer(n.h, C.uint3
 // before Advance.
 func (n *NetNode) SetTransactions(encodedTxs [][]byte) error {
 	blob := encodeBlobList(encodedTxs)
+	defer pin()()
 	if C.aviary_net_node_set_transactions(n.h, bp(blob), C.size_t(len(blob))) != 1 {
-		return errors.New("net node: malformed transaction")
+		return lastError("net node transactions")
 	}
 	return nil
 }
@@ -122,8 +124,8 @@ func decodeOutbound(b []byte) (Outbound, error) {
 	return o, nil
 }
 
-func (n *NetNode) outbound(res C.AviaryBufferResult) (Outbound, error) {
-	b, err := takeBuf(res)
+func (n *NetNode) outbound(call func() C.AviaryBufferResult) (Outbound, error) {
+	b, err := takeBuf(call)
 	if err != nil {
 		return Outbound{}, err
 	}
@@ -131,33 +133,45 @@ func (n *NetNode) outbound(res C.AviaryBufferResult) (Outbound, error) {
 }
 
 // Start begins consensus for the current height.
-func (n *NetNode) Start() (Outbound, error) { return n.outbound(C.aviary_net_node_start(n.h)) }
+func (n *NetNode) Start() (Outbound, error) {
+	return n.outbound(func() C.AviaryBufferResult { return C.aviary_net_node_start(n.h) })
+}
 
 // OnGossip handles a payload received from peer from.
 func (n *NetNode) OnGossip(from uint32, payload []byte) (Outbound, error) {
-	return n.outbound(C.aviary_net_node_on_gossip(n.h, C.uint32_t(from), bp(payload), C.size_t(len(payload))))
+	return n.outbound(func() C.AviaryBufferResult {
+		return C.aviary_net_node_on_gossip(n.h, C.uint32_t(from), bp(payload), C.size_t(len(payload)))
+	})
 }
 
 // OnTimeout fires a timeout this node asked for.
 func (n *NetNode) OnTimeout(t TimeoutRequest) (Outbound, error) {
-	return n.outbound(C.aviary_net_node_on_timeout(n.h, C.uint8_t(t.Step), C.uint32_t(t.Round)))
+	return n.outbound(func() C.AviaryBufferResult {
+		return C.aviary_net_node_on_timeout(n.h, C.uint8_t(t.Step), C.uint32_t(t.Round))
+	})
 }
 
 // Advance rolls into the next height after Committed.
-func (n *NetNode) Advance() (Outbound, error) { return n.outbound(C.aviary_net_node_advance(n.h)) }
+func (n *NetNode) Advance() (Outbound, error) {
+	return n.outbound(func() C.AviaryBufferResult { return C.aviary_net_node_advance(n.h) })
+}
 
 func (n *NetNode) Committed() bool { return C.aviary_net_node_committed(n.h) == 1 }
 func (n *NetNode) Height() uint64  { return uint64(C.aviary_net_node_height(n.h)) }
 func (n *NetNode) PeerBanned(peer uint32) bool {
 	return C.aviary_net_node_peer_banned(n.h, C.uint32_t(peer)) == 1
 }
-func (n *NetNode) Tip() ([]byte, error)       { return takeBuf(C.aviary_net_node_tip(n.h)) }
-func (n *NetNode) StateRoot() ([]byte, error) { return takeBuf(C.aviary_net_node_state_root(n.h)) }
+func (n *NetNode) Tip() ([]byte, error) {
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_tip(n.h) })
+}
+func (n *NetNode) StateRoot() ([]byte, error) {
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_state_root(n.h) })
+}
 
 // ReplayLog is every unique consensus payload of the current height, in
 // arrival order; replay it to a peer whose link connects late.
 func (n *NetNode) ReplayLog() ([][]byte, error) {
-	b, err := takeBuf(C.aviary_net_node_replay_log(n.h))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_replay_log(n.h) })
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +189,7 @@ func (n *NetNode) ProveAccount(address []byte) ([]byte, error) {
 	if len(address) != 32 {
 		return nil, errors.New("net node: address must be 32 bytes")
 	}
-	return takeBuf(C.aviary_net_node_prove_account(n.h, bp(address)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_prove_account(n.h, bp(address)) })
 }
 
 // SecureIdentity is a long term peer identity: a hybrid KEM pair to receive
@@ -187,7 +201,7 @@ type SecureIdentity struct {
 // GenerateSecureIdentity creates a fresh identity.
 func GenerateSecureIdentity() (SecureIdentity, error) {
 	ensure()
-	b, err := takeBuf(C.aviary_secure_identity_generate())
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_secure_identity_generate() })
 	if err != nil {
 		return SecureIdentity{}, err
 	}
@@ -207,10 +221,11 @@ type SecureSession struct{ h C.AviarySecureSession }
 // HandshakeMessage and feed the reply to Complete.
 func InitiateSecureSession(responderKemPublic, sigPublic, sigSecret []byte) (*SecureSession, error) {
 	ensure()
+	defer pin()()
 	h := C.aviary_secure_initiate(bp(responderKemPublic), C.size_t(len(responderKemPublic)),
 		bp(sigPublic), C.size_t(len(sigPublic)), bp(sigSecret), C.size_t(len(sigSecret)))
 	if h == nil {
-		return nil, errors.New("secure session: initiate failed")
+		return nil, lastError("secure session")
 	}
 	return &SecureSession{h}, nil
 }
@@ -219,11 +234,12 @@ func InitiateSecureSession(responderKemPublic, sigPublic, sigSecret []byte) (*Se
 // message under me and is open at once; send HandshakeMessage back.
 func AcceptSecureSession(me SecureIdentity, firstMessage []byte) (*SecureSession, error) {
 	ensure()
+	defer pin()()
 	h := C.aviary_secure_accept(bp(me.KemPublic), C.size_t(len(me.KemPublic)), bp(me.KemSecret), C.size_t(len(me.KemSecret)),
 		bp(me.SigPublic), C.size_t(len(me.SigPublic)), bp(me.SigSecret), C.size_t(len(me.SigSecret)),
 		bp(firstMessage), C.size_t(len(firstMessage)))
 	if h == nil {
-		return nil, errors.New("secure session: initiator refused")
+		return nil, lastError("secure session")
 	}
 	return &SecureSession{h}, nil
 }
@@ -237,13 +253,14 @@ func (s *SecureSession) Free() {
 // HandshakeMessage is what this side must send: the first message for an
 // initiator, the reply for a responder.
 func (s *SecureSession) HandshakeMessage() ([]byte, error) {
-	return takeBuf(C.aviary_secure_handshake_message(s.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_secure_handshake_message(s.h) })
 }
 
 // Complete consumes the responder's reply on the initiator side.
 func (s *SecureSession) Complete(reply []byte) error {
+	defer pin()()
 	if C.aviary_secure_complete(s.h, bp(reply), C.size_t(len(reply))) != 1 {
-		return errors.New("secure session: responder refused")
+		return lastError("secure session")
 	}
 	return nil
 }
@@ -252,15 +269,17 @@ func (s *SecureSession) Open() bool { return C.aviary_secure_open(s.h) == 1 }
 
 // PeerIdentity is the authenticated remote signing public key; empty until open.
 func (s *SecureSession) PeerIdentity() ([]byte, error) {
-	return takeBuf(C.aviary_secure_peer_identity(s.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_secure_peer_identity(s.h) })
 }
 
 func (s *SecureSession) Encrypt(plaintext []byte) ([]byte, error) {
-	return takeBuf(C.aviary_secure_encrypt(s.h, bp(plaintext), C.size_t(len(plaintext))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_secure_encrypt(s.h, bp(plaintext), C.size_t(len(plaintext)))
+	})
 }
 
 func (s *SecureSession) Decrypt(frame []byte) ([]byte, error) {
-	return takeBuf(C.aviary_secure_decrypt(s.h, bp(frame), C.size_t(len(frame))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_secure_decrypt(s.h, bp(frame), C.size_t(len(frame))) })
 }
 
 // splitBlobList decodes [count u32]([len u32][bytes])*.

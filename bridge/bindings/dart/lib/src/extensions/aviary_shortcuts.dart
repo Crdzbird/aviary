@@ -49,7 +49,7 @@ extension AviaryQuick on Aviary {
     final genesis = commitBlueprint(base, mixture);
     final chain = assembleChain(genesis, 0, validator.public, validator.secret);
     if (chain == null) {
-      throw const AviaryException('chain assembly refused');
+      throw _failure('chain assembly');
     }
     return chain;
   }

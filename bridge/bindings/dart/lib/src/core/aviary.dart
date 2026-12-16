@@ -22,7 +22,7 @@ final class Aviary {
   static Aviary fromLibrary(DynamicLibrary lib, [String? path]) {
     final bc = Aviary._(lib, path);
     final rc = lib.fn<_IntVoid>('aviary_init').asFunction<int Function()>();
-    if (rc() != 0) throw const AviaryException('init failed');
+    if (rc() != 0) throw bc._failure('init');
     return bc;
   }
 

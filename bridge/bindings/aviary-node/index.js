@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const koffi = require('koffi');
 const { NativeObject, callbackFailed } = require('./lib/native_object.js');
+const { AviaryError, attach, failure, lastCode } = require('./lib/failure.js');
 // Foreign-component callback prototypes (mirror bridge/aviary_c.h).
 koffi.proto('int AviaryJustifyFn(void* ctx, const uint8_t* block, size_t block_len, uint8_t* out, size_t out_cap, size_t* out_len)');
 koffi.proto('int AviaryVerifyFn(void* ctx, const uint8_t* block, size_t block_len, const uint8_t* justification, size_t just_len)');
@@ -320,10 +321,15 @@ function ensureLoaded() {
     secEncrypt: f('AviaryBufferResult aviary_secure_encrypt(void*, uint8_t*, size_t)'),
     secDecrypt: f('AviaryBufferResult aviary_secure_decrypt(void*, uint8_t*, size_t)'),
     secFree: f('void aviary_secure_free(void*)'),
+    lastStatus: f('int aviary_last_status()'),
+    lastError: f('const char *aviary_last_error()'),
+    nodePrune: f('uint64_t aviary_node_prune(void*, uint64_t)'),
+    credGateForget: f('uint64_t aviary_credential_gate_forget_admissions(void*, uint32_t)'),
     // Frees
     bufFree: f('void aviary_buffer_free(AviaryBuffer*)'),
     strFree: f('void aviary_str_free(void*)'),
   };
+  attach(_native);
   return _native;
 }
 const fn = new Proxy({}, { get: (_t, p) => ensureLoaded()[p] });
@@ -342,7 +348,7 @@ function consume(r) {
     // Read the NUL-terminated C string the error pointer holds (koffi: length -1
     // decodes to the terminator). Decoding it as 'char *' instead reads a pointer
     // AT the address - a double-indirection that segfaults on the error path.
-    const m = koffi.decode(r.error, 'char', -1); fn.strFree(r.error); throw new Error(m);
+    const m = koffi.decode(r.error, 'char', -1); const code = lastCode(); fn.strFree(r.error); throw new AviaryError(m, code);
   }
   const out = bytes(r.buf);
   if (r.buf.data) fn.bufFree(r.buf);
@@ -353,7 +359,7 @@ function consume(r) {
 // in preload() and reachable from the main thread for the lazy fallback.
 function _warm() {
   const a = ensureLoaded();
-  if (a.init() !== 0) throw new Error('aviary init failed');
+  if (a.init() !== 0) throw failure('aviary init');
   a.version();
   return true;
 }
@@ -389,12 +395,14 @@ function preload() {
 class Node extends NativeObject {
   static _free = (h) => fn.nodeFree(h);
   constructor(chainId) {
-    super(fn.nodeNew(BigInt(chainId)), 'node creation failed');
+    super(fn.nodeNew(BigInt(chainId)), 'node');
   }
   /** The whole chain as one blob: chain id, genesis credits, every finalized block with its certificate. Pending txs excluded. */
   snapshot() { return consume(fn.nodeSnapshot(this._h)); }
   /** The encoded finalized block at height (1 based). */
   blockAt(height) { return consume(fn.nodeBlockAt(this._h, BigInt(height))); }
+  /** Drops the finalized blocks below height, but never the newest, and returns how many. */
+  prune(height) { return Number(fn.nodePrune(this._h, BigInt(height))); }
   /** Admit an already signed, encoded transaction; returns its txid. */
   submitTx(encoded) { return consume(fn.nodeSubmitTx(this._h, u8(encoded), u8(encoded).length)); }
   /** Sign a transfer from the key store account at from and admit it; the secret never leaves the engine. */
@@ -420,9 +428,7 @@ class Node extends NativeObject {
   // Valid until the first block is produced (reads do NOT seal genesis);
   // afterwards throws - never a silent no-op.
   credit(address, amount) {
-    const rc = fn.credit(this._h, u8(address), BigInt(amount));
-    if (rc === 2) throw new Error('genesis is sealed (a block was produced); fund accounts with transfers');
-    if (rc !== 0) throw new Error(`credit failed (status ${rc})`);
+    if (fn.credit(this._h, u8(address), BigInt(amount)) !== 0) throw failure('credit');
   }
   submitTransfer(secret, toAddress, amount, nonce) {
     return consume(fn.submit(this._h, u8(secret), u8(secret).length, u8(toAddress), BigInt(amount), BigInt(nonce)));
@@ -446,7 +452,7 @@ class Node extends NativeObject {
   }
   produceBlock(timestamp) {
     const out = [0n];
-    if (fn.produce(this._h, BigInt(timestamp), out) !== 0) throw new Error('produce_block failed');
+    if (fn.produce(this._h, BigInt(timestamp), out) !== 0) throw failure('produce block');
     return Number(out[0]);
   }
   height() { return Number(fn.height(this._h)); }
@@ -465,22 +471,22 @@ class Node extends NativeObject {
 class KeyStore extends NativeObject {
   static _free = (h) => fn.ksFree(h);
   constructor(passphrase) {
-    super(fn.ksNew(passphrase), 'keystore create failed');
+    super(fn.ksNew(passphrase), 'keystore');
   }
   static load(blob) {
     const b = u8(blob);
-    return KeyStore._adopt(fn.ksLoad(b, b.length), 'keystore load failed');  // LOCKED - call unlock()
+    return KeyStore._adopt(fn.ksLoad(b, b.length), 'keystore load');  // LOCKED - call unlock()
   }
   addAccount(publicKey, secret) {
     const pk = u8(publicKey), sk = u8(secret), out = Buffer.alloc(32);
     if (fn.ksAdd(this._h, pk, pk.length, sk, sk.length, out) !== 0) {
-      throw new Error('keystore add account failed (locked?)');
+      throw failure('keystore add account');
     }
     return out;
   }
   reveal(address) { return consume(fn.ksReveal(this._h, u8(address))); }
   serialise() { return consume(fn.ksSerialise(this._h)); }
-  unlock(passphrase) { if (fn.ksUnlock(this._h, passphrase) !== 0) throw new Error('keystore unlock failed'); }
+  unlock(passphrase) { if (fn.ksUnlock(this._h, passphrase) !== 0) throw failure('keystore unlock'); }
   get unlocked() { return fn.ksUnlocked(this._h) === 1; }
   /** Sign a transfer from the stored account without revealing its secret. Returns the encoded transaction. */
   signTransfer({ chainId, from, to, amount, nonce, fee = 0 }) {
@@ -502,7 +508,7 @@ class KeyStore extends NativeObject {
 // An encrypted mempool (opaque handle). Submissions stay sealed to the proposer.
 class SealedMempool extends NativeObject {
   static _free = (h) => fn.smFree(h);
-  constructor(capacity = 4096) { super(fn.smNew(capacity), 'sealed mempool creation failed'); }
+  constructor(capacity = 4096) { super(fn.smNew(capacity), 'sealed mempool'); }
   add(sealedTx) { return fn.smAdd(this._h, u8(sealedTx), u8(sealedTx).length) === 1; }
   get size() { return Number(fn.smSize(this._h)); }
   reveal(proposerKemSecret, max) {
@@ -525,7 +531,7 @@ class Ceremony extends NativeObject {
   static _free = (h) => fn.thCeremonyFree(h);
   constructor(groupPK, message, commitments) {
     const roster = Buffer.concat(commitments.map(u8));
-    super(fn.thCeremonyNew(u8(groupPK), u8(message), u8(message).length, roster, roster.length), 'threshold ceremony creation failed');
+    super(fn.thCeremonyNew(u8(groupPK), u8(message), u8(message).length, roster, roster.length), 'threshold ceremony');
   }
   sign(card, nonces) { return consume(fn.thSign(this._h, u8(card), u8(card).length, u8(nonces))); }
   verifyShare(id, publicShare, sigShare) {
@@ -598,7 +604,7 @@ function finalizeMembership(membershipCommit, blindIssuance) {
 }
 class CredentialGate extends NativeObject {
   static _free = (h) => fn.credGateFree(h);
-  constructor(policy) { super(fn.credGateNew(policy.encoded, policy.encoded.length), 'credential gate: malformed policy'); }
+  constructor(policy) { super(fn.credGateNew(policy.encoded, policy.encoded.length), 'credential gate'); }
   /** A fresh admission challenge for epoch: keep nonce, send wire to the peer. */
   admissionChallenge(epoch) {
     const b = consume(fn.admChallenge(epoch));
@@ -626,6 +632,8 @@ class CredentialGate extends NativeObject {
   noteAdmission(epoch, scope, nym) {
     return fn.credGateNoteAdmission(this._h, epoch, scope, u8(nym), u8(nym).length) === 1;
   }
+  /** Forgets the nyms admitted in epochs before epoch and returns how many. Call it when an epoch ends. */
+  forgetAdmissionsBefore(epoch) { return Number(fn.credGateForget(this._h, epoch)); }
 }
 
 // Composable chains: a chain is a MIXTURE of pluggable components (engine,
@@ -677,7 +685,7 @@ function addressOf(publicKey) { return consume(fn.addressOf(u8(publicKey), u8(pu
 function recordFromProof(proof) { return decodeRecord(consume(fn.recordFromProof(u8(proof), u8(proof).length)), true); }
 class Chain extends NativeObject {
   static _free = (h) => fn.chainFree(h);
-  constructor(h) { super(h, 'chain refused'); }
+  constructor(h) { super(h, 'chain'); }
   get height() { return Number(fn.chainHeight(this._h)); }
   blueprint() { return consume(fn.chainBlueprint(this._h)); }
   propose(timestamp) { return consume(fn.chainPropose(this._h, BigInt(timestamp))); }
@@ -705,7 +713,7 @@ class Chain extends NativeObject {
   scheduleValidators(validators) {
     const pks = Buffer.concat(validators.map((v) => u8(v.publicKey)));
     if (fn.chainScheduleValidators(this._h, pks, u64arr(validators.map((v) => v.power)), validators.length) !== 1)
-      throw new Error('chain: cannot schedule validators (not BFT, or malformed set)');
+      throw failure('schedule validators');
   }
   /** BFT: the validator set in force for the next block -> [{publicKey, power}]. */
   validators() { return decodeValidatorSet(consume(fn.chainValidators(this._h))); }
@@ -735,7 +743,7 @@ class Chain extends NativeObject {
   /** The committed record at key: { owner, version, value }, or null. Record-model chains only. */
   record(key) {
     try { return decodeRecord(consume(fn.chainRecord(this._h, u8(key))), false); }
-    catch (e) { if (String(e.message).includes('no such record')) return null; throw e; }
+    catch (e) { if (e.code === 'AVIARY_NOT_FOUND') return null; throw e; }
   }
   /** The next nonce an author address must use on this record chain, counting queued writes. */
   recordNonce(address) { return Number(fn.chainRecordNonce(this._h, u8(address))); }
@@ -800,7 +808,7 @@ class LightClient extends NativeObject {
   static _free = (h) => fn.lcFree(h);
   constructor(chainId, validators, trustedHeader) {
     const vs = encodeValidatorSet(validators);
-    super(fn.lcNew(BigInt(chainId), vs, vs.length, u8(trustedHeader), u8(trustedHeader).length), 'light client: malformed validator set or header');
+    super(fn.lcNew(BigInt(chainId), vs, vs.length, u8(trustedHeader), u8(trustedHeader).length), 'light client');
   }
   get height() { return Number(fn.lcHeight(this._h)); }
   tip() { return consume(fn.lcTip(this._h)); }
@@ -854,9 +862,7 @@ class ChainTree extends NativeObject {
   static _free = (h) => fn.treeFree(h);
   constructor(rootNode) {
     const spec = encodeTreeNode(rootNode);
-    const err = chainTreeSpecError(spec);
-    if (err) throw new Error('chain tree: ' + err);
-    super(fn.treeBuild(spec, spec.length), 'chain tree: build rejected (unknown mixture or posture-forbidden engine)');
+    super(fn.treeBuild(spec, spec.length), 'chain tree');
   }
   chainIds() { const b = consume(fn.treeChainIds(this._h)); const n = b.readUInt32BE(0); const out = []; for (let i = 0; i < n; i++) out.push(Number(b.readBigUInt64BE(4 + 8 * i))); return out; }
   height(chainId) { return Number(fn.treeHeight(this._h, BigInt(chainId))); }
@@ -889,7 +895,7 @@ class ChainTree extends NativeObject {
   /** Rebuild a family from the SAME root node it was built from and a snapshot(). Hooks are not restored. */
   static restore(rootNode, snapshot) {
     const spec = encodeTreeNode(rootNode), s = u8(snapshot);
-    return ChainTree._adopt(fn.treeRestore(spec, spec.length, s, s.length), 'chain tree: restore refused (another family, or a malformed snapshot)');
+    return ChainTree._adopt(fn.treeRestore(spec, spec.length, s, s.length), 'chain tree restore');
   }
 }
 
@@ -1096,12 +1102,12 @@ class NetNode extends NativeObject {
   /** { genesis, me, blsKey?: {public, secret}, timestamp?: 1, peers?: [] }; me = NET_OBSERVER follows without voting. */
   constructor({ genesis, me, blsKey = null, timestamp = 1, peers = [] }) {
     const g = u8(genesis), pk = blsKey ? u8(blsKey.public) : Buffer.alloc(0), sk = blsKey ? u8(blsKey.secret) : Buffer.alloc(0);
-    super(fn.netNew(g, g.length, me, pk, pk.length, sk, sk.length, BigInt(timestamp)), 'net node: malformed genesis or key');
+    super(fn.netNew(g, g.length, me, pk, pk.length, sk, sk.length, BigInt(timestamp)), 'net node');
     for (const p of peers) this.addPeer(p);
   }
   addPeer(peer) { fn.netAddPeer(this._h, peer); }
   /** Encoded transactions this node proposes at the current height; cleared by advance(). */
-  setTransactions(encodedTxs) { const blob = blobList(encodedTxs); if (fn.netSetTxs(this._h, blob, blob.length) !== 1) throw new Error('net node: malformed transaction'); }
+  setTransactions(encodedTxs) { const blob = blobList(encodedTxs); if (fn.netSetTxs(this._h, blob, blob.length) !== 1) throw failure('net node transactions'); }
   start() { return decodeOutbound(consume(fn.netStart(this._h))); }
   onGossip(from, payload) { return decodeOutbound(consume(fn.netOnGossip(this._h, from, u8(payload), u8(payload).length))); }
   onTimeout({ step, round }) { return decodeOutbound(consume(fn.netOnTimeout(this._h, step, round))); }
@@ -1117,7 +1123,7 @@ class NetNode extends NativeObject {
   /** Record model networks: the committed record at key, or null. */
   record(key) {
     try { return decodeRecord(consume(fn.netRecord(this._h, u8(key))), false); }
-    catch (e) { if (String(e.message).includes('no such record')) return null; throw e; }
+    catch (e) { if (e.code === 'AVIARY_NOT_FOUND') return null; throw e; }
   }
   /** Record model networks: the next nonce an author address must use. */
   recordNonce(address) { return Number(fn.netRecordNonce(this._h, u8(address))); }
@@ -1154,13 +1160,13 @@ class AddressBook extends NativeObject {
   static _free = (h) => fn.bookFree(h);
   /** An empty book, or one decoded from encoded (verified only when merged). */
   constructor(encoded = null) {
-    super(encoded ? fn.bookDecode(u8(encoded), u8(encoded).length) : fn.bookNew(), 'address book: malformed encoding');
+    super(encoded ? fn.bookDecode(u8(encoded), u8(encoded).length) : fn.bookNew(), 'address book');
   }
-  add(record) { if (fn.bookAdd(this._h, u8(record), u8(record).length) !== 0) throw new Error('address book: malformed record'); }
+  add(record) { if (fn.bookAdd(this._h, u8(record), u8(record).length) !== 0) throw failure('address book'); }
   /** Learns the verified records of an encoded book that are not yet known; returns how many were added. */
   merge(encoded) {
     const n = Number(fn.bookMerge(this._h, u8(encoded), u8(encoded).length));
-    if (n < 0) throw new Error('address book: malformed book');
+    if (n < 0) throw failure('address book');
     return n;
   }
   record(id) { return this.contains(id) ? consume(fn.bookGet(this._h, id)) : null; }
@@ -1180,7 +1186,7 @@ const noiseBlob = (me) => blobList([me.noiseStatic.public, me.noiseStatic.secret
 /** A Noise XX link with a post quantum identity proof; confidentiality is X25519. Pin peerIdentity. */
 class NoiseSession extends NativeObject {
   static _free = (h) => fn.noiseFree(h);
-  constructor(h) { super(h, 'noise: session refused'); }
+  constructor(h) { super(h, 'noise session'); }
   static initiate(me, prologue = Buffer.alloc(0)) {
     const id = noiseBlob(me), p = u8(prologue);
     return new NoiseSession(fn.noiseInitiate(id, id.length, p, p.length));
@@ -1191,9 +1197,9 @@ class NoiseSession extends NativeObject {
   }
   get handshakeMessage() { return consume(fn.noiseMessage(this._h)); }
   completeInitiator(msg1) { return consume(fn.noiseCompleteInit(this._h, u8(msg1), u8(msg1).length)); }
-  completeResponder(msg2) { if (fn.noiseCompleteResp(this._h, u8(msg2), u8(msg2).length) !== 0) throw new Error('noise: handshake refused'); }
+  completeResponder(msg2) { if (fn.noiseCompleteResp(this._h, u8(msg2), u8(msg2).length) !== 0) throw failure('noise handshake'); }
   identityProof() { return consume(fn.noiseProof(this._h)); }
-  verifyIdentityProof(proof) { if (fn.noiseVerifyProof(this._h, u8(proof), u8(proof).length) !== 0) throw new Error('noise: identity proof refused'); }
+  verifyIdentityProof(proof) { if (fn.noiseVerifyProof(this._h, u8(proof), u8(proof).length) !== 0) throw failure('noise identity proof'); }
   get open() { return fn.noiseOpen(this._h) === 1; }
   get peerIdentity() { return consume(fn.noisePeerIdentity(this._h)); }
   get peerStatic() { return consume(fn.noisePeerStatic(this._h)); }
@@ -1257,17 +1263,17 @@ class SecureSession extends NativeObject {
   /** Dialing side: encapsulate to the responder's KEM public key, authenticate with sig {public, secret}. */
   static initiate(responderKemPublic, sig) {
     const rk = u8(responderKemPublic), sp = u8(sig.public), ss = u8(sig.secret);
-    return SecureSession._adopt(fn.secInitiate(rk, rk.length, sp, sp.length, ss, ss.length), 'secure session: initiate failed');
+    return SecureSession._adopt(fn.secInitiate(rk, rk.length, sp, sp.length, ss, ss.length), 'secure session');
   }
   /** Accepting side: consume the initiator's first message under identity; open at once. */
   static accept(identity, firstMessage) {
     const kp = u8(identity.kem.public), ks = u8(identity.kem.secret), sp = u8(identity.sig.public), ss = u8(identity.sig.secret), m = u8(firstMessage);
-    return SecureSession._adopt(fn.secAccept(kp, kp.length, ks, ks.length, sp, sp.length, ss, ss.length, m, m.length), 'secure session: initiator refused');
+    return SecureSession._adopt(fn.secAccept(kp, kp.length, ks, ks.length, sp, sp.length, ss, ss.length, m, m.length), 'secure session');
   }
   /** The handshake message this side must send: msg1 for an initiator, the reply for a responder. */
   get handshakeMessage() { return consume(fn.secHandshake(this._h)); }
   /** Initiator only: consume the responder's reply. Throws when the responder does not verify. */
-  complete(reply) { if (fn.secComplete(this._h, u8(reply), u8(reply).length) !== 1) throw new Error('secure session: responder refused'); }
+  complete(reply) { if (fn.secComplete(this._h, u8(reply), u8(reply).length) !== 1) throw failure('secure session'); }
   get open() { return fn.secOpen(this._h) === 1; }
   get peerIdentity() { return consume(fn.secPeer(this._h)); }
   encrypt(plaintext) { return consume(fn.secEncrypt(this._h, u8(plaintext), u8(plaintext).length)); }
@@ -1276,14 +1282,14 @@ class SecureSession extends NativeObject {
 /** Rebuild a node from Node#snapshot(); every block is replayed through consensus. Throws on a malformed blob. */
 function restoreNode(snapshot, { replay = false } = {}) {
   const b = u8(snapshot); const h = (replay ? fn.nodeRestoreReplay : fn.nodeRestore)(b, b.length);
-  if (!h) throw new Error('node restore refused (malformed snapshot)');
-  return Node._adopt(h);
+  return Node._adopt(h, 'node restore');
 }
 
 module.exports = {
+  AviaryError,
   preload,
   _warm,
-  init() { if (fn.init() !== 0) throw new Error('aviary init failed'); },
+  init() { if (fn.init() !== 0) throw failure('aviary init'); },
   version: () => fn.version(),
   cryptoBackendVersion: () => fn.backend(),
 

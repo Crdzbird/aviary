@@ -87,16 +87,18 @@ func (n ChainTreeNode) Encode() ([]byte, error) {
 		kids = append(kids, e)
 	}
 	blob := encodeBlobList(kids)
-	return takeBuf(C.aviary_chain_tree_node_encode(C.uint64_t(n.ChainID), bp(blueprint.encoded), C.size_t(len(blueprint.encoded)), C.uint16_t(level),
-		bp(addrs), u64p(balances), C.size_t(len(n.Accounts)),
-		bp(pks), bp(secrets), u64p(powers), C.size_t(len(n.Validators)),
-		C.uint16_t(n.MaxAnchorsPerBlock), C.uint16_t(n.MaxHeadersPerAnchor), bp(blob), C.size_t(len(blob))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_chain_tree_node_encode(C.uint64_t(n.ChainID), bp(blueprint.encoded), C.size_t(len(blueprint.encoded)), C.uint16_t(level),
+			bp(addrs), u64p(balances), C.size_t(len(n.Accounts)),
+			bp(pks), bp(secrets), u64p(powers), C.size_t(len(n.Validators)),
+			C.uint16_t(n.MaxAnchorsPerBlock), C.uint16_t(n.MaxHeadersPerAnchor), bp(blob), C.size_t(len(blob)))
+	})
 }
 
 // ChainTreeSpecError explains why an encoded spec is structurally invalid ("" = valid).
 func ChainTreeSpecError(spec []byte) string {
 	ensure()
-	b, err := takeBuf(C.aviary_chain_tree_spec_error(bp(spec), C.size_t(len(spec))))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_tree_spec_error(bp(spec), C.size_t(len(spec))) })
 	if err != nil {
 		return err.Error()
 	}
@@ -115,18 +117,16 @@ type ChainTree struct {
 }
 
 // BuildChainTree builds the whole family from a root node. Fails closed with
-// the structural reason, or a generic reject when the registry / posture refuses.
+// the engine's reason.
 func BuildChainTree(root ChainTreeNode) (*ChainTree, error) {
 	spec, err := root.Encode()
 	if err != nil {
 		return nil, err
 	}
-	if e := ChainTreeSpecError(spec); e != "" {
-		return nil, errors.New("tree: " + e)
-	}
+	defer pin()()
 	h := C.aviary_chain_tree_build(bp(spec), C.size_t(len(spec)))
 	if h == nil {
-		return nil, errors.New("tree: build rejected (unknown mixture or posture-forbidden engine)")
+		return nil, lastError("tree")
 	}
 	t := &ChainTree{h: h}
 	t.handle = cgo.NewHandle(t)
@@ -136,7 +136,9 @@ func BuildChainTree(root ChainTreeNode) (*ChainTree, error) {
 
 // Snapshot is the whole family as one blob: every node's chain snapshot. It
 // holds no secret key.
-func (t *ChainTree) Snapshot() ([]byte, error) { return takeBuf(C.aviary_chain_tree_snapshot(t.h)) }
+func (t *ChainTree) Snapshot() ([]byte, error) {
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_tree_snapshot(t.h) })
+}
 
 // RestoreChainTree rebuilds a family from the SAME root node it was built from
 // and a Snapshot. Hooks are not restored; set them again.
@@ -145,9 +147,10 @@ func RestoreChainTree(root ChainTreeNode, snapshot []byte) (*ChainTree, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer pin()()
 	h := C.aviary_chain_tree_restore(bp(spec), C.size_t(len(spec)), bp(snapshot), C.size_t(len(snapshot)))
 	if h == nil {
-		return nil, errors.New("tree: restore refused (another family, or a malformed snapshot)")
+		return nil, lastError("tree restore")
 	}
 	t := &ChainTree{h: h}
 	t.handle = cgo.NewHandle(t)
@@ -165,7 +168,7 @@ func (t *ChainTree) Free() {
 
 // ChainIDs lists the family in pre-order (parents first).
 func (t *ChainTree) ChainIDs() ([]uint64, error) {
-	b, err := takeBuf(C.aviary_chain_tree_chain_ids(t.h))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_tree_chain_ids(t.h) })
 	if err != nil {
 		return nil, err
 	}
@@ -180,10 +183,10 @@ func (t *ChainTree) Height(chainID uint64) uint64 {
 	return uint64(C.aviary_chain_tree_height(t.h, C.uint64_t(chainID)))
 }
 func (t *ChainTree) Genesis(chainID uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_tree_genesis(t.h, C.uint64_t(chainID)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_tree_genesis(t.h, C.uint64_t(chainID)) })
 }
 func (t *ChainTree) Tip(chainID uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_tree_tip(t.h, C.uint64_t(chainID)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_tree_tip(t.h, C.uint64_t(chainID)) })
 }
 func (t *ChainTree) PendingAnchors(chainID uint64) uint32 {
 	return uint32(C.aviary_chain_tree_pending_anchors(t.h, C.uint64_t(chainID)))
@@ -191,7 +194,9 @@ func (t *ChainTree) PendingAnchors(chainID uint64) uint32 {
 
 // Produce finalizes the next block on chainID (anchoring its children's progress).
 func (t *ChainTree) Produce(chainID, timestamp uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_tree_produce(t.h, C.uint64_t(chainID), C.uint64_t(timestamp)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_chain_tree_produce(t.h, C.uint64_t(chainID), C.uint64_t(timestamp))
+	})
 }
 
 // ProveAccount is a cross-chain proof from the root header (no hops for the root).
@@ -199,7 +204,9 @@ func (t *ChainTree) ProveAccount(chainID uint64, address []byte) ([]byte, error)
 	if len(address) != 32 {
 		return nil, errors.New("tree: address must be 32 bytes")
 	}
-	return takeBuf(C.aviary_chain_tree_prove_account(t.h, C.uint64_t(chainID), bp(address)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_chain_tree_prove_account(t.h, C.uint64_t(chainID), bp(address))
+	})
 }
 
 // Verify reports whether proof is committed by the root's current header.

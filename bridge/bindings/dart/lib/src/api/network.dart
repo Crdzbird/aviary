@@ -56,13 +56,7 @@ extension AviaryNetwork on Aviary {
     final n = parts.map((b) => b.length).toList();
     return _scoped(parts, (p) {
       final h = f(p[0], n[0], p[1], n[1], p[2], n[2], p[3], n[3], p[4], n[4]);
-      if (h == nullptr) {
-        throw const AviaryException(
-          'secure session refused',
-          AviaryStatus.badInput,
-        );
-      }
-      return SecureSession._(this, h);
+      return SecureSession._(this, _requireHandle(h, 'secure accept'));
     });
   }
 

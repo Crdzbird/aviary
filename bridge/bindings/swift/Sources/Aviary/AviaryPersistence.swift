@@ -9,9 +9,8 @@ extension Aviary {
         ensureReady()
         let raw = genesis.withC { gp, gl in blsPub.withC { pp, pl in blsSec.withC { sp, sl in snapshot.withC { np, nl in
             aviary_chain_restore(gp, gl, me, pp, pl, sp, sl, np, nl) } } } }
-        if let raw { return Chain(raw: raw) }
-        let reason = chainSnapshotError(genesis: genesis, snapshot: snapshot)
-        throw AviaryError(message: reason.isEmpty ? "chain restore refused" : "chain restore refused: " + reason)
+        guard let raw else { throw AviaryError.last("chain restore refused") }
+        return Chain(raw: raw)
     }
     /// Why `restoreChain` would refuse a snapshot under a genesis; "" means it would be accepted.
     /// Needs no key.
@@ -28,7 +27,7 @@ extension Aviary {
         ensureReady()
         let spec = try root.encode()
         guard let raw = spec.withC({ sp, sl in snapshot.withC { np, nl in aviary_chain_tree_restore(sp, sl, np, nl) } }) else {
-            throw AviaryError(message: "chain tree restore refused (another family, or a malformed snapshot)") }
+            throw AviaryError.last("chain tree restore") }
         return ChainTree(raw: raw)
     }
 }
@@ -45,7 +44,7 @@ extension Aviary.Chain {
     /// Keeps every block committed from now on, with its certificate, in the handle and its
     /// snapshots. BFT chains only.
     public func enableArchive() throws {
-        if aviary_chain_archive_enable(handle) != 1 { throw AviaryError(message: "chain: the archive needs a BFT engine") }
+        if aviary_chain_archive_enable(handle) != 1 { throw AviaryError.last("archive") }
     }
     /// The archived height range, or nil while the archive is empty.
     public func archiveRange() -> (first: UInt64, last: UInt64)? {
