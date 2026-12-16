@@ -59,6 +59,14 @@ The engine archive defines the `aviary_*` functions only. CipherBird,
 libsodium and OpenSSL inside it are private, so a program can link its own
 copies next to it.
 
+To leave out the engine code a program never calls, let the system linker drop
+it. Go does not accept these flags from a package, so pass them yourself:
+
+```bash
+go build -ldflags '-s -w -extldflags=-Wl,--gc-sections' ./...   # Linux
+go build -ldflags '-s -w -extldflags=-Wl,-dead_strip' ./...     # macOS
+```
+
 Other ways to link, by build tag:
 
 - `aviary_static` links `build/static/libaviary_c.a` of a checkout, built by

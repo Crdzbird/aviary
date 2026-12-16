@@ -33,9 +33,6 @@ FLAGS=(-DCMAKE_BUILD_TYPE=Release -DAVIARY_STATIC=ON -DAVIARY_CIPHERBIRD_RELEASE
 [[ -z "${AVIARY_CIPHERBIRD_CACHE:-}" ]] || FLAGS+=("-DAVIARY_CIPHERBIRD_CACHE=$AVIARY_CIPHERBIRD_CACHE")
 if [[ "$OS" == darwin ]]; then
   FLAGS+=("-DCMAKE_OSX_ARCHITECTURES=$MACHINE" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
-else
-  # Unique symbols would stay visible to the whole program.
-  FLAGS+=(-DCMAKE_CXX_FLAGS=-fno-gnu-unique)
 fi
 cmake -S "$ROOT" -B "$BUILD" -G Ninja "${FLAGS[@]}" > /dev/null
 cmake --build "$BUILD" --target aviary_c > /dev/null
@@ -73,6 +70,7 @@ if [[ "$OS" == darwin ]]; then
 else
   ld -r -d --force-group-allocation -o "$LINKED" \
     --whole-archive "$BUILD/libaviary_c.a" --no-whole-archive "$BUILD/libaviary_core.a" "$CIPHERBIRD"
+  [[ "$OS" != linux ]] || python3 "$ROOT/scripts/release/elf_unique_to_global.py" "$LINKED"
   objcopy --strip-debug --keep-global-symbols="$NAMES" "$LINKED" "$OBJECT"
   strip --strip-unneeded "$OBJECT"
   nm -g --defined-only "$OBJECT" | awk '{print $3}' | sort -u > "$BUILD/have.txt"
