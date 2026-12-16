@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <new>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -1964,12 +1965,14 @@ class CallbackTree : public aviary::node::ChainTree {
  protected:
   std::vector<aviary::Transaction> select_txs(const Built& n, std::uint64_t ts) override {
     if (!tx_fn) return {};
-    std::vector<std::uint8_t> buf(AVIARY_MAX_TX_LIST);
+    const std::unique_ptr<std::uint8_t, decltype(&std::free)> buf(
+        static_cast<std::uint8_t*>(std::calloc(AVIARY_MAX_TX_LIST, 1)), &std::free);
+    if (!buf) throw std::bad_alloc();
     size_t len = 0;
-    if (tx_fn(tx_ctx, n.chain_id, ts, buf.data(), buf.size(), &len) != 1) return {};
-    if (len > buf.size()) throw std::runtime_error("tx source overflowed its buffer");
+    if (tx_fn(tx_ctx, n.chain_id, ts, buf.get(), AVIARY_MAX_TX_LIST, &len) != 1) return {};
+    if (len > AVIARY_MAX_TX_LIST) throw std::runtime_error("tx source overflowed its buffer");
     std::vector<aviary::Transaction> out;
-    for (const auto& b : decode_blob_list(cbv(buf.data(), len)))
+    for (const auto& b : decode_blob_list(cbv(buf.get(), len)))
       out.push_back(aviary::Transaction::decode_all(cbv(b.data(), b.size())));
     return out;
   }
