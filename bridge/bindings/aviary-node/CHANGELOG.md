@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows x64 has a prebuilt engine.
 - `CIPHERBIRD_LIBRARY` is gone: every engine is self contained. On Windows the
   loader opens `aviary_c.dll`, the name the engine has.
 - The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL
