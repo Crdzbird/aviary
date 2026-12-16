@@ -98,14 +98,14 @@ AviaryBufferResult aviary_address_book_encode(AviaryAddressBook b) {
 
 int aviary_address_book_add(AviaryAddressBook b, const uint8_t* record, size_t len) {
   return value_call<int>(AVIARY_ERR_BAD_INPUT, [&]() -> int {
-    if (!b || !record) return AVIARY_ERR_BAD_INPUT;
+    require(b != nullptr && record != nullptr, "null argument");
     as_book(b)->add(aviary::p2p::PeerRecord::decode_all(cbv(record, len))); return AVIARY_OK;
   });
 }
 
 int64_t aviary_address_book_merge(AviaryAddressBook b, const uint8_t* book, size_t len) {
   return value_call<int64_t>(-1, [&]() -> int64_t {
-    if (!b) return -1;
+    require(b != nullptr, "null address book");
     return static_cast<int64_t>(as_book(b)->merge(aviary::p2p::AddressBook::decode(cbv(book, len))));
   });
 }
@@ -188,7 +188,7 @@ AviaryBufferResult aviary_noise_complete_initiator(AviaryNoiseSession s, const u
 
 int aviary_noise_complete_responder(AviaryNoiseSession s, const uint8_t* msg2, size_t len) {
   return value_call<int>(AVIARY_ERR, [&]() -> int {
-    if (!s || !msg2) return AVIARY_ERR_BAD_INPUT;
+    require(s != nullptr && msg2 != nullptr, "null argument");
     as_noise(s)->session.complete_responder(owned(msg2, len)); return AVIARY_OK;
   });
 }
@@ -202,7 +202,7 @@ AviaryBufferResult aviary_noise_identity_proof(AviaryNoiseSession s) {
 
 int aviary_noise_verify_identity_proof(AviaryNoiseSession s, const uint8_t* proof, size_t len) {
   return value_call<int>(AVIARY_ERR, [&]() -> int {
-    if (!s || !proof) return AVIARY_ERR_BAD_INPUT;
+    require(s != nullptr && proof != nullptr, "null argument");
     as_noise(s)->session.verify_identity_proof(owned(proof, len)); return AVIARY_OK;
   });
 }

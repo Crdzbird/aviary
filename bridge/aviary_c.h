@@ -60,7 +60,8 @@ typedef enum {
   /** Genesis is sealed (a block was produced) - credit is no longer valid;
    *  fund accounts with transfers instead. */
   AVIARY_ERR_GENESIS_SEALED = 2,
-  /** Malformed input (wrong length, null where required, bad encoding). */
+  /** Malformed input (wrong length, null where required, bad encoding), or a
+   *  handshake message whose sender does not verify. */
   AVIARY_ERR_BAD_INPUT = 3,
   /** The record, account, block or peer asked for does not exist. */
   AVIARY_ERR_NOT_FOUND = 4,
@@ -83,8 +84,9 @@ typedef struct {
 /** Why the last call on this thread failed. Every function reports failure in
  *  its return value (an error string, a null handle, or the value its comment
  *  names); only then does the status mean anything, and it stays until the next
- *  call on the same thread. A function that answers no, such as a verification
- *  of well formed data, did not fail: the status is AVIARY_OK. */
+ *  call on the same thread, except that the functions named _free never change
+ *  it. A function that answers no, such as a verification of well formed data,
+ *  did not fail: the status is AVIARY_OK. */
 AVIARY_API AviaryStatus aviary_last_status(void);
 
 /** The reason behind aviary_last_status, or "" when it is AVIARY_OK. Owned by
@@ -1190,7 +1192,7 @@ AVIARY_API AviaryAddressBook aviary_address_book_new(void);
  *  NULL on malformed or non canonical input. */
 AVIARY_API AviaryAddressBook aviary_address_book_decode(const uint8_t* book, size_t len);
 AVIARY_API AviaryBufferResult aviary_address_book_encode(AviaryAddressBook b);
-/** Trusted insert of an encoded record (yours, or a configured seed). */
+/** Trusted insert of an encoded record (yours, or a configured seed). AVIARY_OK, or the status of the failure. */
 AVIARY_API int aviary_address_book_add(AviaryAddressBook b, const uint8_t* record, size_t len);
 /** Learns the verified records of an encoded book that are not yet known.
  *  Returns how many were added, or -1 when the book does not decode. */
@@ -1228,7 +1230,7 @@ AVIARY_API AviaryNoiseSession aviary_noise_accept(const uint8_t* identity, size_
 AVIARY_API AviaryBufferResult aviary_noise_handshake_message(AviaryNoiseSession s);
 /** Initiator: consumes msg1 and returns msg2. */
 AVIARY_API AviaryBufferResult aviary_noise_complete_initiator(AviaryNoiseSession s, const uint8_t* msg1, size_t len);
-/** Responder: consumes msg2. */
+/** Responder: consumes msg2. AVIARY_OK, or the status of the failure (aviary_secure_complete answers 1 instead). */
 AVIARY_API int aviary_noise_complete_responder(AviaryNoiseSession s, const uint8_t* msg2, size_t len);
 /** This side's identity proof, sent once after the handshake. */
 AVIARY_API AviaryBufferResult aviary_noise_identity_proof(AviaryNoiseSession s);

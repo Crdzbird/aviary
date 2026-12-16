@@ -101,7 +101,7 @@ AviaryCeremony aviary_threshold_ceremony_new(const uint8_t* group_pk32,
                                                          size_t commits_len) {
   return value_call<AviaryCeremony>(nullptr, [&]() -> AviaryCeremony {
     require(commitments != nullptr || commits_len == 0, "null commitments");
-    if (commits_len % 66 != 0) return nullptr;  // each commitment is id(2)+32+32
+    require(commits_len % 66 == 0, "commitments must be 66 bytes each");
     std::vector<th::SigningCeremony::Commitment> roster;
     for (size_t off = 0; off + 66 <= commits_len; off += 66) {
       th::SigningCeremony::Commitment cm;

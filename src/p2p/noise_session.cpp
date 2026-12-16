@@ -15,7 +15,7 @@ crypto::ByteView view(const Bytes& b) { return crypto::ByteView(b.data(), b.size
 // version/role mismatch). Also keeps the encrypted payloads non-empty.
 Bytes hello(std::uint8_t role) { return Bytes{kVersion, role}; }
 void expect_hello(const Bytes& payload, std::uint8_t role, const char* what) {
-  if (payload != hello(role)) throw std::runtime_error(std::string("noise: bad hello in ") + what);
+  if (payload != hello(role)) throw std::invalid_argument(std::string("noise: bad hello in ") + what);
 }
 }  // namespace
 
@@ -89,14 +89,14 @@ void NoiseSession::verify_identity_proof(const Bytes& record) {
   if (!split_) throw std::runtime_error("noise: proof before the handshake finished");
   if (authenticated()) throw std::runtime_error("noise: peer already authenticated");
   Bytes rec = noise_.decrypt(view(record));
-  if (rec.size() < 2) throw std::runtime_error("noise: truncated identity proof");
+  if (rec.size() < 2) throw std::invalid_argument("noise: truncated identity proof");
   const std::size_t n = (static_cast<std::size_t>(rec[0]) << 8) | rec[1];
-  if (rec.size() < 2 + n || n == 0) throw std::runtime_error("noise: malformed identity proof");
+  if (rec.size() < 2 + n || n == 0) throw std::invalid_argument("noise: malformed identity proof");
   Bytes pk(rec.begin() + 2, rec.begin() + 2 + static_cast<std::ptrdiff_t>(n));
   Bytes sig(rec.begin() + 2 + static_cast<std::ptrdiff_t>(n), rec.end());
   // The peer signed as the OTHER role.
   if (!crypto::hybrid_sig_verify(view(signable(!initiator_)), view(sig), view(pk)))
-    throw std::runtime_error("noise: identity proof does not verify for this session");
+    throw std::invalid_argument("noise: identity proof does not verify for this session");
   peer_identity_ = std::move(pk);
 }
 

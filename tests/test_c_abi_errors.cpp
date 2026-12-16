@@ -119,6 +119,24 @@ int main() {
     aviary_node_free(copy);
   }
 
+  std::printf("== refused links, books and ceremonies say why ==\n");
+  {
+    const auto bad_input = [] { return aviary_last_status() == AVIARY_ERR_BAD_INPUT && *aviary_last_error() != 0; };
+    const Bytes junk{1, 2, 3};
+    AviaryAddressBook book = aviary_address_book_new();
+    CHECK(aviary_address_book_add(book, junk.data(), junk.size()) != AVIARY_OK && bad_input());
+    CHECK(aviary_address_book_add(nullptr, junk.data(), junk.size()) != AVIARY_OK && bad_input());
+    CHECK(aviary_address_book_merge(book, junk.data(), junk.size()) < 0 && bad_input());
+    CHECK(aviary_address_book_merge(nullptr, junk.data(), junk.size()) < 0 && bad_input());
+    aviary_address_book_free(book);
+    CHECK(aviary_last_status() == AVIARY_ERR_BAD_INPUT);
+    CHECK(aviary_noise_complete_responder(nullptr, junk.data(), junk.size()) != AVIARY_OK && bad_input());
+    CHECK(aviary_noise_verify_identity_proof(nullptr, junk.data(), junk.size()) != AVIARY_OK && bad_input());
+    CHECK(aviary_secure_complete(nullptr, junk.data(), junk.size()) == 0 && bad_input());
+    CHECK(aviary_threshold_ceremony_new(junk.data(), junk.data(), junk.size(), junk.data(), junk.size()) == nullptr);
+    CHECK(bad_input());
+  }
+
   std::printf("== the shipped components cannot be replaced ==\n");
   {
     for (const char* id : {"bft", "pow", "pos", "vrf-pos"}) {
