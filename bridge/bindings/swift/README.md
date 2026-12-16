@@ -16,9 +16,9 @@ dependency is one line:
 .package(url: "https://github.com/Crdzbird/aviary", from: "1.0.1"),
 ```
 
-with the product `Aviary`. The two binary targets, `AviaryC.xcframework` and
-the merged `CipherBird.xcframework`, download from the GitHub release named in
-the manifest and are verified by checksum. Platforms: iOS 15 and macOS 12.
+with the product `Aviary`. The engine, `AviaryC.xcframework`, downloads from
+the GitHub release named in the manifest and is verified by checksum. It is
+self contained: CipherBird is linked in and its symbols are private. Platforms: iOS 15 and macOS 12.
 Version 1.0.0's manifest asked for macOS 14 although its binaries run on
 macOS 12; 1.0.1 corrects that and ships the same binaries.
 
@@ -98,16 +98,16 @@ bindings pin.
 
 ## Develop
 
-Inside this repository the manifest uses the xcframework trees in the tree
-when `AVIARY_LOCAL_XCFRAMEWORKS` is set:
+Inside this repository the manifest uses the engine you built when
+`AVIARY_LOCAL_XCFRAMEWORKS` is set:
 
 ```bash
-bash scripts/apple/vendor_cipherbird.sh
+bash scripts/apple/build_engine.sh
 AVIARY_LOCAL_XCFRAMEWORKS=1 swift run AviaryDemo
 ```
 
-`scripts/apple/package_swift_release.sh swift-vX.Y.Z` zips both xcframeworks
-into `dist/swift/`, computes the checksums and writes them into the manifest;
-attach the zips to the GitHub release of that name. SwiftPM resolves the
-version from a plain `X.Y.Z` tag, so also tag the commit that carries those
-checksums with `X.Y.Z`; the `swift-vX.Y.Z` release only hosts the assets.
+`scripts/apple/package_swift_release.sh swift-vX.Y.Z` zips the xcframework
+into `dist/swift/`, computes its checksum and writes it into the manifest;
+attach the zip to the GitHub release of that name. SwiftPM resolves the
+version from a plain `X.Y.Z` tag, so also tag the commit that carries that
+checksum with `X.Y.Z`; the `swift-vX.Y.Z` release only hosts the assets.

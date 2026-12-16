@@ -12,8 +12,7 @@ import java.nio.file.StandardCopyOption;
  *   2. the bundled resources /native/&lt;os&gt;-&lt;arch&gt;/ (index.txt lists every library)
  *   3. the repo build/ dir (dev fallback)
  *
- * The aviary library links cipherbird_c; on a dev build its embedded rpath
- * resolves libcipherbird_c automatically. A bundled JAR should ship both libs.
+ * The library is self contained: CipherBird is linked in.
  */
 public final class NativeLoader {
     private NativeLoader() {}
@@ -29,10 +28,7 @@ public final class NativeLoader {
         if (override != null && !override.isEmpty()) return Path.of(override);
 
         String dir = "/native/" + osTag + "-" + archTag + "/";
-        String main = "libaviary_c." + ext;
-        // A bundled jar lists every library of the slot in index.txt so the
-        // whole set lands in one directory: libaviary_c finds its CipherBird
-        // sibling through its loader relative install name.
+        String main = (osTag.equals("windows") ? "" : "lib") + "aviary_c." + ext;
         try (InputStream index = NativeLoader.class.getResourceAsStream(dir + "index.txt")) {
             if (index != null) {
                 Path tmpDir = Files.createTempDirectory("aviary-native");
@@ -52,7 +48,7 @@ public final class NativeLoader {
             throw new RuntimeException("Failed to extract bundled native libraries", e);
         }
         // Dev fallback: ../../../build/libaviary_c.dylib relative to this binding.
-        Path dev = Path.of(System.getProperty("user.dir")).resolve("build/libaviary_c." + ext);
+        Path dev = Path.of(System.getProperty("user.dir")).resolve("build").resolve(main);
         if (Files.exists(dev)) return dev;
         throw new IllegalStateException("aviary native not found: set -Daviary.path=<lib>");
     }
