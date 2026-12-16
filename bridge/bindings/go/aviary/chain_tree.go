@@ -6,9 +6,9 @@ package aviary
 
 extern int aviaryGoTxSource(void* ctx, uint64_t chainID, uint64_t ts, uint8_t* out, size_t cap, size_t* outLen);
 extern void aviaryGoFinalized(void* ctx, uint64_t chainID, const uint8_t* block, size_t len);
-static void bc_tree_hooks(void* t, void* ctx) {
-	aviary_chain_tree_set_tx_source((AviaryChainTree)t, (AviaryTxSourceFn)aviaryGoTxSource, ctx);
-	aviary_chain_tree_set_finalized_hook((AviaryChainTree)t, (AviaryFinalizedFn)aviaryGoFinalized, ctx);
+static void bc_tree_hooks(void* t, uintptr_t ctx) {
+	aviary_chain_tree_set_tx_source((AviaryChainTree)t, (AviaryTxSourceFn)aviaryGoTxSource, (void*)ctx);
+	aviary_chain_tree_set_finalized_hook((AviaryChainTree)t, (AviaryFinalizedFn)aviaryGoFinalized, (void*)ctx);
 }
 */
 import "C"
@@ -130,7 +130,7 @@ func BuildChainTree(root ChainTreeNode) (*ChainTree, error) {
 	}
 	t := &ChainTree{h: h}
 	t.handle = cgo.NewHandle(t)
-	C.bc_tree_hooks(unsafe.Pointer(h), unsafe.Pointer(t.handle))
+	C.bc_tree_hooks(unsafe.Pointer(h), C.uintptr_t(t.handle))
 	return t, nil
 }
 
@@ -151,7 +151,7 @@ func RestoreChainTree(root ChainTreeNode, snapshot []byte) (*ChainTree, error) {
 	}
 	t := &ChainTree{h: h}
 	t.handle = cgo.NewHandle(t)
-	C.bc_tree_hooks(unsafe.Pointer(h), unsafe.Pointer(t.handle))
+	C.bc_tree_hooks(unsafe.Pointer(h), C.uintptr_t(t.handle))
 	return t, nil
 }
 

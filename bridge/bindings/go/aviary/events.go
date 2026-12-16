@@ -5,14 +5,14 @@ package aviary
 #include "aviary_c.h"
 
 extern void aviaryGoEvent(void* ctx, const char* json, size_t len);
-static void bc_node_hook(void* n, void* ctx) {
-	aviary_node_set_event_hook((AviaryNode)n, (AviaryEventFn)aviaryGoEvent, ctx);
+static void bc_node_hook(void* n, uintptr_t ctx) {
+	aviary_node_set_event_hook((AviaryNode)n, (AviaryEventFn)aviaryGoEvent, (void*)ctx);
 }
-static void bc_chain_hook(void* c, void* ctx) {
-	aviary_chain_set_event_hook((AviaryChain)c, (AviaryEventFn)aviaryGoEvent, ctx);
+static void bc_chain_hook(void* c, uintptr_t ctx) {
+	aviary_chain_set_event_hook((AviaryChain)c, (AviaryEventFn)aviaryGoEvent, (void*)ctx);
 }
-static void bc_net_hook(void* n, void* ctx) {
-	aviary_net_node_set_event_hook((AviaryNetNode)n, (AviaryEventFn)aviaryGoEvent, ctx);
+static void bc_net_hook(void* n, uintptr_t ctx) {
+	aviary_net_node_set_event_hook((AviaryNetNode)n, (AviaryEventFn)aviaryGoEvent, (void*)ctx);
 }
 */
 import "C"
@@ -36,7 +36,7 @@ func (n *Node) SetEventHook(fn func(json string)) {
 		return
 	}
 	n.handle = cgo.NewHandle(n)
-	C.bc_node_hook(unsafe.Pointer(n.h), unsafe.Pointer(n.handle))
+	C.bc_node_hook(unsafe.Pointer(n.h), C.uintptr_t(n.handle))
 }
 
 // eventSink is what every hook handle points at: one callback.
@@ -54,7 +54,7 @@ func (c *Chain) SetEventHook(fn func(json string)) {
 		return
 	}
 	c.handle = cgo.NewHandle(&eventSink{fn})
-	C.bc_chain_hook(unsafe.Pointer(c.h), unsafe.Pointer(c.handle))
+	C.bc_chain_hook(unsafe.Pointer(c.h), C.uintptr_t(c.handle))
 }
 
 // DrainEvents returns the chain's buffered events as a JSON array.
@@ -81,7 +81,7 @@ func (n *NetNode) SetEventHook(fn func(json string)) {
 		return
 	}
 	n.handle = cgo.NewHandle(&eventSink{fn})
-	C.bc_net_hook(unsafe.Pointer(n.h), unsafe.Pointer(n.handle))
+	C.bc_net_hook(unsafe.Pointer(n.h), C.uintptr_t(n.handle))
 }
 
 // DrainEvents returns the networked node's buffered events as a JSON array.

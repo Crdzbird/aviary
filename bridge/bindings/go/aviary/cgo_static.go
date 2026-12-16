@@ -2,21 +2,17 @@
 
 package aviary
 
-// Fully-static linking, selected with `-tags aviary_static`.
-//
-// Links the merged archive build/static/libaviary_c.a, which holds the aviary
-// core, its C ABI and CipherBird:
+// Links the static archive of a local build, build/static/libaviary_c.a,
+// selected with `-tags aviary_static`. Build it first:
 //
 //	scripts/build_static_archive.sh
 //	go build -tags aviary_static ./...
 //
-// The resulting binary needs no libaviary_c at run time: nothing to ship
-// alongside it, no rpath, no DYLD_LIBRARY_PATH/LD_LIBRARY_PATH. Only the C++
-// runtime and the system libraries are resolved dynamically.
+// CI uses this tag to test a new archive before it is copied into the module.
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../../
 #cgo darwin LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -framework Security -framework CoreFoundation -lc++
-#cgo linux  LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -lstdc++ -lm
+#cgo linux LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -lstdc++ -lm -lpthread -ldl
+#cgo windows LDFLAGS: ${SRCDIR}/../../../../build/static/libaviary_c.a -static -lstdc++ -lws2_32 -lcrypt32 -ladvapi32 -luser32 -lbcrypt
 */
 import "C"

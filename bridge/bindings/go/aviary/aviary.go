@@ -83,13 +83,13 @@ func bp(b []byte) *C.uint8_t {
 
 // takeBuf extracts a returned buffer into a Go slice, freeing it via the C ABI.
 func takeBuf(res C.AviaryBufferResult) ([]byte, error) {
+	if res.error != nil {
+		m := C.GoString(res.error)
+		C.aviary_str_free(res.error)
+		return nil, errors.New(m)
+	}
 	if res.buf.data == nil {
-		if res.error != nil {
-			m := C.GoString(res.error)
-			C.aviary_str_free(res.error)
-			return nil, errors.New(m)
-		}
-		return nil, errors.New("operation failed")
+		return []byte{}, nil
 	}
 	out := C.GoBytes(unsafe.Pointer(res.buf.data), C.int(res.buf.len))
 	C.aviary_buffer_free(&res.buf)

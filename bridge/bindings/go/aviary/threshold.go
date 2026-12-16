@@ -124,7 +124,11 @@ func NewCeremony(groupPK, message []byte, commitments []Commitment) (*Ceremony, 
 	return &Ceremony{h}, nil
 }
 
-func (c *Ceremony) Free() { C.aviary_threshold_ceremony_free(c.h) }
+// Free releases the Ceremony. Calling it again does nothing.
+func (c *Ceremony) Free() {
+	C.aviary_threshold_ceremony_free(c.h)
+	c.h = nil
+}
 
 // Sign runs round 2 for [card] using its round-1 [nonces]: a 32-byte share.
 func (c *Ceremony) Sign(card ShareCard, nonces Nonces) ([]byte, error) {

@@ -273,3 +273,25 @@ func TestChainObservability(t *testing.T) {
 		t.Fatalf("metrics: %s", mt)
 	}
 }
+
+func TestFreeTwiceAndUseAfterFree(t *testing.T) {
+	node := bc.NewNode(5)
+	node.SetEventHook(func(string) {})
+	node.Free()
+	node.Free()
+	if node.Height() != 0 {
+		t.Fatal("a freed node must answer zero")
+	}
+	if _, err := node.ProduceBlock(1); err == nil {
+		t.Fatal("a freed node must refuse to produce")
+	}
+	store, err := bc.NewKeyStore("passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Free()
+	store.Free()
+	if _, err := store.Reveal(make([]byte, 32)); err == nil {
+		t.Fatal("a freed store must refuse to reveal")
+	}
+}

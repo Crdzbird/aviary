@@ -8,12 +8,12 @@ extern int aviaryGoJustify(void*, uint8_t*, size_t, uint8_t*, size_t, size_t*);
 extern int aviaryGoVerify(void*, uint8_t*, size_t, uint8_t*, size_t);
 extern uint32_t aviaryGoProposer(void*, uint64_t, uint32_t);
 
-static int bc_register_go_engine(const char* id, void* ctx, int grind) {
+static int bc_register_go_engine(const char* id, uintptr_t ctx, int grind) {
 	return aviary_registry_add_engine(id, (AviaryJustifyFn)aviaryGoJustify,
-	                                        (AviaryVerifyFn)aviaryGoVerify, ctx, grind);
+	                                        (AviaryVerifyFn)aviaryGoVerify, (void*)ctx, grind);
 }
-static int bc_register_go_proposer(const char* id, void* ctx) {
-	return aviary_registry_add_proposer(id, (AviaryProposerFn)aviaryGoProposer, ctx);
+static int bc_register_go_proposer(const char* id, uintptr_t ctx) {
+	return aviary_registry_add_proposer(id, (AviaryProposerFn)aviaryGoProposer, (void*)ctx);
 }
 */
 import "C"
@@ -53,7 +53,7 @@ func RegisterEngine(id string, e ForeignEngine, grindProof bool) error {
 	if grindProof {
 		g = 1
 	}
-	if C.bc_register_go_engine(cid, unsafe.Pointer(uintptr(h)), C.int(g)) != 1 {
+	if C.bc_register_go_engine(cid, C.uintptr_t(h), C.int(g)) != 1 {
 		return errors.New("chain: could not register foreign engine")
 	}
 	return nil
@@ -65,7 +65,7 @@ func RegisterProposer(id string, p ForeignProposer) error {
 	cid := C.CString(id)
 	defer C.free(unsafe.Pointer(cid))
 	h := cgo.NewHandle(p)
-	if C.bc_register_go_proposer(cid, unsafe.Pointer(uintptr(h))) != 1 {
+	if C.bc_register_go_proposer(cid, C.uintptr_t(h)) != 1 {
 		return errors.New("chain: could not register foreign proposer")
 	}
 	return nil

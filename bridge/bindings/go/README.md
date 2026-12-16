@@ -50,22 +50,31 @@ run side by side.
 
 ## Building & linking
 
-Requires `CGO_ENABLED=1` and the native library.
+Requires `CGO_ENABLED=1` and a C++ compiler for the link. The module carries
+the engine, so `go get` and `go build` are all it takes on macOS 12+ (arm64,
+amd64), Linux with glibc 2.35+ (amd64, arm64) and Windows with MinGW-w64
+(amd64). Nothing of ours is needed at run time, and `go mod vendor` works.
 
-- **Local (default)** - `cgo_local.go` links `libaviary_c` from the repo
-  `build/` dir and bakes an rpath to it, so in-repo binaries run with no
-  environment setup after `cmake -S . -B build && cmake --build build`.
-- **Static (`-tags aviary_static`)** - links `build/static/libaviary_c.a`, which
-  holds the engine and its crypto. The binary needs no library of ours at run
-  time:
+The engine archive defines the `aviary_*` functions only. CipherBird,
+libsodium and OpenSSL inside it are private, so a program can link its own
+copies next to it.
 
-  ```bash
-  scripts/build_static_archive.sh
-  ( cd bridge/bindings/go && go build -tags aviary_static ./... )
-  ```
-- **Installed (`-tags aviary_pkgconfig`)** - resolves flags from a
-  `aviary_c.pc` on `PKG_CONFIG_PATH` (template: `aviary_c.pc.in`).
-  Set `CGO_LDFLAGS`/`DYLD_LIBRARY_PATH`/`LD_LIBRARY_PATH` to your install.
+Other ways to link, by build tag:
+
+- `aviary_static` links `build/static/libaviary_c.a` of a checkout, built by
+  `scripts/build_static_archive.sh`.
+- `aviary_shared` links the shared library in the `build/` folder of a
+  checkout and records an rpath to it. The repository's tests use it.
+- `aviary_pkgconfig` takes the flags from an `aviary_c.pc` on
+  `PKG_CONFIG_PATH` (template: `aviary_c.pc.in`).
+
+## Lifetimes and callbacks
+
+`Free` releases a node, chain, store, gate or session. Calling it twice does
+nothing, and a call on a freed object returns an error or a zero value. There
+is no finalizer: an object that is never freed lives as long as the process.
+Do not call `Free` while another goroutine uses the object. A callback runs
+inside the engine, so it must not panic.
 
 ```bash
 go test ./aviary/      # unit tests + cross-binding determinism

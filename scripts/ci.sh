@@ -25,8 +25,8 @@ echo "-- 3/6  Dart binding -------------------------------------------------"
 ( cd bridge/bindings/dart && dart pub get && dart run bin/demo.dart && dart run bin/node_demo.dart )
 
 echo "-- 4/6  Go binding ---------------------------------------------------"
-( cd bridge/bindings/go && CGO_ENABLED=1 go vet -unsafeptr=false ./... && CGO_ENABLED=1 go test ./... && CGO_ENABLED=1 go run ./cmd/demo )
-for example in atlas interop sentinel; do ( cd "examples/$example/server" && CGO_ENABLED=1 go build -o /dev/null ./... ); done
+( cd bridge/bindings/go && CGO_ENABLED=1 go vet -tags aviary_shared ./... && CGO_ENABLED=1 go test -tags aviary_shared ./... && CGO_ENABLED=1 go run -tags aviary_shared ./cmd/demo )
+for example in atlas interop sentinel; do ( cd "examples/$example/server" && CGO_ENABLED=1 go build -tags aviary_shared -o /dev/null ./... ); done
 
 echo "-- 5/6  JVM binding (Java + Kotlin) ----------------------------------"
 if command -v javac >/dev/null 2>&1; then

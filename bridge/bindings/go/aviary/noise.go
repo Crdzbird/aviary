@@ -116,7 +116,11 @@ func (s *NoiseSession) Decrypt(record []byte) ([]byte, error) {
 }
 
 // Free releases the session.
-func (s *NoiseSession) Free() { C.aviary_noise_free(s.h) }
+// Free releases the NoiseSession. Calling it again does nothing.
+func (s *NoiseSession) Free() {
+	C.aviary_noise_free(s.h)
+	s.h = nil
+}
 
 // AdmissionChallenge is what a verifier keeps (Nonce) and sends (Wire).
 type AdmissionChallenge struct{ Nonce, Wire []byte }
