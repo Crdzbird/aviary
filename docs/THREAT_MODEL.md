@@ -2,8 +2,8 @@
 
 > The adversary model, per-component threats with their mitigations and status,
 > the security arguments for the original constructions, and the residual-risk
-> register. Composes with cipherbird's own threat model
-> ([its threat model](https://github.com/Crdzbird/CipherBird/blob/main/docs/THREAT_MODEL.md)) - 
+> register. Composes with
+> [cipherbird's own threat model](https://github.com/Crdzbird/CipherBird/blob/main/docs/THREAT_MODEL.md):
 > all cryptographic primitive security is delegated there; this document covers
 > how aviary *uses* them.
 >
