@@ -57,6 +57,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
+          cache: gradle
+          cache-dependency-path: |
+            bridge/bindings/aviary-android/*.gradle.kts
+            bridge/bindings/aviary-android/gradle/wrapper/gradle-wrapper.properties
       - name: Install the NDK and CMake
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;30.0.16248370" "cmake;3.22.1" > /dev/null
       - name: Let the emulator use the processor's virtualization
