@@ -320,6 +320,13 @@ Hash tx_leaf_hash(const Bytes& encoded) { return crypto::hash_tagged(crypto::Dom
 
 Hash tx_root_from_leaves(const std::vector<Hash>& leaves) { return merkle::compute_root(leaves); }
 
+bool body_matches_header(const Block& block) {
+  const BlockHeader& h = block.header;
+  return compute_tx_root(block.transactions) == h.tx_root &&
+         (h.version < 3 || compute_anchor_root(block.anchors) == h.anchor_root) &&
+         (h.version < 4 || compute_ops_root(block.ops) == h.ops_root);
+}
+
 Hash compute_tx_root(const std::vector<Transaction>& txs) {
   std::vector<Hash> leaves;
   leaves.reserve(txs.size());

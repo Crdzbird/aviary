@@ -32,6 +32,12 @@ struct Validator {
 /// An ordered validator set; a validator's index is its position here.
 class ValidatorSet {
  public:
+  /// The most voting power a set may hold in total, so that twice the total,
+  /// which the quorum needs, still fits in 64 bits.
+  static constexpr std::uint64_t kMaxTotalPower = (std::uint64_t{1} << 63) - 1;
+
+  /// Throws std::invalid_argument for an empty set, a key that is not 48 bytes
+  /// or appears twice, and a total power of zero or above kMaxTotalPower.
   explicit ValidatorSet(std::vector<Validator> validators);
 
   std::size_t size() const { return validators_.size(); }
@@ -69,6 +75,18 @@ class ValidatorSet {
 Bytes vote_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
                          std::uint32_t round, const Hash& block_id,
                          std::uint32_t validator_index);
+
+/// Canonical bytes a validator signs for a prevote: those of a precommit under
+/// another domain tag, so that neither vote can be presented as the other.
+Bytes prevote_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
+                            std::uint32_t round, const Hash& block_id,
+                            std::uint32_t validator_index);
+
+/// Canonical bytes a round's proposer signs for its proposal. [valid_round] is
+/// the round the value had a quorum of prevotes in, or -1.
+Bytes proposal_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
+                             std::uint32_t round, const Hash& block_id,
+                             std::int64_t valid_round, std::uint32_t validator_index);
 
 /// One validator's precommit.
 struct Vote {

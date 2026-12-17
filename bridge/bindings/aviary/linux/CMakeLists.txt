@@ -4,5 +4,5 @@
 # private) as a native code asset, and the Dart loader finds it next to the
 # application. The plugin therefore bundles no library of its own.
 cmake_minimum_required(VERSION 3.13)
-project(aviary_library VERSION 1.1.1 LANGUAGES CXX)
+project(aviary_library VERSION 2.0.0 LANGUAGES CXX)
 set(aviary_bundled_libraries "" PARENT_SCOPE)

@@ -183,5 +183,35 @@ int main() {
     }
   }
 
+  std::printf("== a proposer that makes two proposals cannot strand anyone ==\n");
+  {
+    const auto proposal = [](const Hash& value) {
+      return ConsensusMessage{ConsensusMessage::Kind::kProposal, 0, 0, Value{value}, -1};
+    };
+    const auto vote = [](ConsensusMessage::Kind kind, std::uint32_t from, const Hash& value) {
+      return ConsensusMessage{kind, 0, from, Value{value}, -1};
+    };
+    const Hash a = value_for(10), b = value_for(11);
+    for (const bool quorum_on_first : {true, false}) {
+      Sim sim(4);
+      RoundStateMachine& sm = *sim.sm[1];
+      (void)sm.start();
+      const std::vector<Action> first = sm.receive(proposal(a));
+      CHECK(!first.empty() && first.front().kind == Action::Kind::kBroadcastPrevote && first.front().value == a);
+      for (const Action& action : sm.receive(proposal(b))) CHECK(action.kind != Action::Kind::kBroadcastPrevote);
+      CHECK(sm.has_proposal(0, a, -1) && sm.has_proposal(0, b, -1) && !sm.has_proposal(0, a, 0));
+      const Hash& chosen = quorum_on_first ? a : b;
+      for (const std::uint32_t from : {0u, 2u, 3u})
+        (void)sm.receive(vote(ConsensusMessage::Kind::kPrecommit, from, chosen));
+      CHECK(sm.decided() && sm.decision() == chosen);
+    }
+    Sim sim(4);
+    RoundStateMachine& sm = *sim.sm[1];
+    (void)sm.start();
+    (void)sm.receive(proposal(a));
+    sm.forget(a);
+    CHECK(!sm.has_proposal(0, a, -1));
+  }
+
   return bctest::summary();
 }

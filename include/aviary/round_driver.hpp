@@ -122,7 +122,9 @@ class RoundDriver {
   enum class Origin : std::uint8_t { kPeer, kSelf };
   Output deliver_from(Origin origin, const wire::ConsensusMsg& msg);
   Output judge(Origin origin, const wire::ConsensusMsg& msg);   // deliver() for a message of this height
-  Output accept_proposal(const wire::ConsensusMsg& msg);
+  Output accept_proposal(Origin origin, const wire::ConsensusMsg& msg);
+  Bytes vote_bytes(const wire::ConsensusMsg& vote) const;   // what a vote of this height signs
+  bool signed_by_sender(const wire::ConsensusMsg& msg, const Bytes& signing) const;
   Output accept_vote(Origin origin, const wire::ConsensusMsg& msg);
   bool hold_block(const Hash& id, Block block, std::size_t encoded_size);
   bool release_one_block();   // drops the oldest received block no one relies on

@@ -1,5 +1,5 @@
 group = "com.aviary.aviary"
-version = "1.1.1"
+version = "2.0.0"
 
 plugins {
     id("com.android.library")

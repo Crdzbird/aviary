@@ -54,6 +54,10 @@ quorum (>=1/3 power) of colluding validators; physical key extraction.
 |---|---|---|
 | Two conflicting blocks finalized at one height | Quorum intersection: a commit needs >2/3 power; two quorums share >1/3 -> >=1 honest signer would have to double-sign. Asserted in tests. | [x] |
 | Forged commit certificate | BLS aggregate-verify over per-validator index-bound messages; strictly-ascending unique signers; power >= quorum. | [x] |
+| A vote of one step presented as a vote of the other | Prevotes, precommits and proposals are signed under separate domain tags (0x04, 0x01, 0x05), so each signature counts only for the step it was made for. | [x] |
+| Forged or altered proposal | The round's proposer signs the block id, round and valid round; peers check it before they decode or hold the block, and refuse a body its header does not commit to. | [x] |
+| Proposer sends different proposals to different validators | Votes decide: a validator keeps every signed proposal of the round within its block limits, prevotes once, and locks and commits whichever value reaches the quorum. | [x] |
+| Voting power that overflows | A validator set whose total power exceeds 2^63-1 is refused, so the quorum arithmetic cannot wrap. | [x] |
 | Rogue-key attack on the aggregate | Each vote binds the validator index -> distinct messages -> BLS *core* AggregateVerify (no proof-of-possession needed). | [x] |
 | Equivocation (double-sign) detection/slashing | Not detected or punished (prevention only). | *(deferred)* |
 | Long-range / nothing-at-stake | N/A for BFT instant finality; relevant only to the deferred PoS engine. | *(deferred w/ PoS)* |

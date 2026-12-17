@@ -85,6 +85,112 @@ int main() {
     CHECK(peer.driver.held_blocks() == 0);
   }
 
+  std::printf("== a proposal needs its proposer's signature ==\n");
+  {
+    const wire::ConsensusMsg proposal = proposal_at(1);
+    Peer peer(1);
+    (void)peer.driver.start();
+    wire::ConsensusMsg unsigned_one = proposal;
+    unsigned_one.signature.clear();
+    CHECK(peer.driver.deliver(unsigned_one).verdict == Verdict::kDropped);
+    wire::ConsensusMsg other_block = proposal_at(2);
+    other_block.signature = proposal.signature;
+    CHECK(peer.driver.deliver(other_block).verdict == Verdict::kDropped);
+    wire::ConsensusMsg other_round = proposal;
+    other_round.round = kValidators;  // the same proposer's next turn
+    CHECK(peer.driver.deliver(other_round).verdict == Verdict::kDropped);
+    wire::ConsensusMsg unlocked = proposal;
+    unlocked.round = kValidators;
+    unlocked.valid_round = 1;
+    CHECK(peer.driver.deliver(unlocked).verdict == Verdict::kDropped);
+    wire::ConsensusMsg from_the_future = proposal;
+    from_the_future.valid_round = 7;
+    CHECK(peer.driver.deliver(from_the_future).verdict == Verdict::kDropped);
+    CHECK(peer.driver.held_blocks() == 0);
+    CHECK(peer.driver.deliver(proposal).verdict == Verdict::kAccepted);
+    CHECK(peer.driver.deliver(proposal).verdict == Verdict::kDropped);
+  }
+
+  std::printf("== a relay cannot swap the body of a proposed block ==\n");
+  {
+    const wire::ConsensusMsg proposal = proposal_at(1);
+    Block block = Block::decode_all(view(proposal.block));
+    block.transactions.emplace_back();
+    wire::ConsensusMsg swapped = proposal;
+    swapped.block = block.encode();
+    Peer peer(1);
+    (void)peer.driver.start();
+    CHECK(peer.driver.deliver(swapped).verdict == Verdict::kDropped);
+    const std::optional<wire::ConsensusMsg> prevote = first(peer.driver.deliver(proposal), 1);
+    CHECK(prevote.has_value() && prevote->block_id == proposal.block_id);
+  }
+
+  std::printf("== a prevote is not a precommit ==\n");
+  {
+    const wire::ConsensusMsg proposal = proposal_at(1);
+    std::vector<Vote> votes;
+    Peer peer(3);
+    (void)peer.driver.start();
+    (void)peer.driver.deliver(proposal);
+    for (std::uint32_t i = 0; i < kValidators; ++i) {
+      Peer voter(i);
+      RoundDriver::Output out = voter.driver.start();
+      if (i != 0) out = voter.driver.deliver(proposal);
+      else out = voter.driver.deliver_own(proposal);
+      const wire::ConsensusMsg prevote = *first(out, 1);
+      votes.push_back(Vote{i, prevote.signature});
+      wire::ConsensusMsg relabelled = prevote;
+      relabelled.kind = 2;
+      CHECK(peer.driver.deliver(relabelled).verdict == Verdict::kDropped);
+    }
+    CHECK(!peer.driver.committed());
+    CHECK(!aggregate_commit(kChain, validators(), 1, 0, proposal.block_id, votes).has_value());
+    const std::optional<CommitCertificate> forged =
+        aggregate_commit(kChain, validators(), 1, 0, proposal.block_id, votes, true);
+    CHECK(forged.has_value() && !verify_commit(kChain, validators(), *forged).ok);
+
+    Evidence evidence;
+    evidence.validator_index = 1;
+    evidence.height = 1;
+    evidence.block_id_a = proposal.block_id;
+    evidence.signature_a = votes[1].signature;
+    evidence.signature_b = sign_vote(kChain, 1, 0, Hash{}, 1, key_of(1)).signature;
+    CHECK(!verify_equivocation(kChain, validators(), evidence).ok);
+  }
+
+  std::printf("== every signed message has its own bytes ==\n");
+  {
+    Hash block{};
+    block.fill(0x77);
+    const Bytes precommit = vote_signing_bytes(kChain, 5, 1, block, 2);
+    const Bytes prevote = prevote_signing_bytes(kChain, 5, 1, block, 2);
+    const Bytes proposal = proposal_signing_bytes(kChain, 5, 1, block, -1, 2);
+    CHECK(precommit.front() == 0x01 && prevote.front() == 0x04 && proposal.front() == 0x05);
+    CHECK(std::equal(precommit.begin() + 1, precommit.end(), prevote.begin() + 1, prevote.end()));
+    CHECK(proposal != proposal_signing_bytes(kChain, 5, 1, block, 0, 2));
+    CHECK(proposal != proposal_signing_bytes(kChain, 5, 2, block, -1, 2));
+    CHECK(proposal != proposal_signing_bytes(kChain, 5, 1, block, -1, 3));
+  }
+
+  std::printf("== the total voting power cannot wrap around ==\n");
+  {
+    const auto set_of = [](std::uint64_t a, std::uint64_t b) {
+      return ValidatorSet({Validator{key_of(0).public_key, a}, Validator{key_of(1).public_key, b}});
+    };
+    const auto refused = [&](std::uint64_t a, std::uint64_t b) {
+      try {
+        (void)set_of(a, b);
+        return false;
+      } catch (const std::invalid_argument&) {
+        return true;
+      }
+    };
+    constexpr std::uint64_t kMax = ValidatorSet::kMaxTotalPower;
+    CHECK(refused(kMax, 1) && refused(UINT64_MAX, 2) && refused(UINT64_MAX, UINT64_MAX));
+    const ValidatorSet largest = set_of(kMax - 1, 1);
+    CHECK(largest.quorum() > kMax / 3 * 2 && largest.quorum() <= kMax);
+  }
+
   std::printf("== a proposer cannot fill memory with blocks ==\n");
   {
     Peer peer(1);

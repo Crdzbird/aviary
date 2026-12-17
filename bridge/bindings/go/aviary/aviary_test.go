@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+	bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 )
 
 // The API self-initializes; no explicit Init() needed.

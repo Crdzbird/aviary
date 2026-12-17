@@ -13,8 +13,22 @@
 namespace aviary::consensus {
 
 namespace {
-// Domain tag distinguishing a precommit from any other signed message.
+// First byte of every message a validator signs with its BLS key. The
+// proof-of-stake proposal has 0x02 and the VRF eligibility input 0x03.
 constexpr std::uint8_t kPrecommit = 0x01;
+constexpr std::uint8_t kPrevote = 0x04;
+constexpr std::uint8_t kProposal = 0x05;
+
+codec::CodecWriter signing_prefix(std::uint8_t tag, std::uint64_t chain_id, std::uint64_t height,
+                                  std::uint32_t round, const Hash& block_id) {
+  codec::CodecWriter w;
+  w.write_u8(tag);
+  w.write_u64(chain_id);
+  w.write_u64(height);
+  w.write_u32(round);
+  w.write_fixed_bytes(view(block_id), 32);
+  return w;
+}
 }  // namespace
 
 ValidatorSet::ValidatorSet(std::vector<Validator> validators)
@@ -31,6 +45,8 @@ ValidatorSet::ValidatorSet(std::vector<Validator> validators)
     if (!seen.insert(v.bls_pubkey).second) {
       throw std::invalid_argument("ValidatorSet: duplicate validator public key");
     }
+    if (v.power > kMaxTotalPower - total_power_)
+      throw std::invalid_argument("ValidatorSet: total voting power is too large");
     total_power_ += v.power;
   }
   if (total_power_ == 0) throw std::invalid_argument("ValidatorSet: total voting power is zero");
@@ -80,12 +96,24 @@ ValidatorSet ValidatorSet::decode_all(codec::ByteView bytes) {
 Bytes vote_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
                          std::uint32_t round, const Hash& block_id,
                          std::uint32_t validator_index) {
-  codec::CodecWriter w;
-  w.write_u8(kPrecommit);
-  w.write_u64(chain_id);
-  w.write_u64(height);
-  w.write_u32(round);
-  w.write_fixed_bytes(view(block_id), 32);
+  codec::CodecWriter w = signing_prefix(kPrecommit, chain_id, height, round, block_id);
+  w.write_u32(validator_index);
+  return w.take();
+}
+
+Bytes prevote_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
+                            std::uint32_t round, const Hash& block_id,
+                            std::uint32_t validator_index) {
+  codec::CodecWriter w = signing_prefix(kPrevote, chain_id, height, round, block_id);
+  w.write_u32(validator_index);
+  return w.take();
+}
+
+Bytes proposal_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
+                             std::uint32_t round, const Hash& block_id,
+                             std::int64_t valid_round, std::uint32_t validator_index) {
+  codec::CodecWriter w = signing_prefix(kProposal, chain_id, height, round, block_id);
+  w.write_u64(static_cast<std::uint64_t>(valid_round + 1));
   w.write_u32(validator_index);
   return w.take();
 }

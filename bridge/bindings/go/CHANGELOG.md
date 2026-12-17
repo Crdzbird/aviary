@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
+- **Breaking:** validators sign their proposals, and sign a prevote and a
+  precommit as different messages. A 2.0 validator refuses the messages of a
+  1.x one, so stop a network between two heights, upgrade every validator and
+  start it again. Blocks, certificates, proofs, snapshots and stored chains keep
+  their format: 2.0 reads what 1.x wrote, and light clients need no change.
+- A validator set whose total voting power exceeds 2^63-1 is refused.
+- **Breaking:** the module path ends in `/v2`:
+  `github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary`.
 - Every failure of the engine is an `*Error` with its reason, and `errors.Is`
   tells the kinds apart: `ErrBadInput`, `ErrNotFound`, `ErrNoMemory` and
   `ErrGenesisSealed`. `ErrRejected` keeps the reason behind it. The texts

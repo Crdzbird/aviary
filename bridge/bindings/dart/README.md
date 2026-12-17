@@ -47,7 +47,7 @@ the engine for mobile and re-export this API.
 
 ```yaml
 dependencies:
-  aviary_dart: ^1.1.1
+  aviary_dart: ^2.0.0
 ```
 
 The package's build hook (`hook/build.dart`) bundles the engine as a code

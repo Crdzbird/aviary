@@ -1,13 +1,20 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
+- **Breaking:** validators sign their proposals, and sign a prevote and a
+  precommit as different messages. A 2.0 validator refuses the messages of a
+  1.x one, so stop a network between two heights, upgrade every validator and
+  start it again. Blocks, certificates, proofs, snapshots and stored chains keep
+  their format: 2.0 reads what 1.x wrote, and light clients need no change.
+- A validator set whose total voting power exceeds 2^63-1 is refused.
 - Every failure carries the engine's reason and its kind. `AviaryStatus` gains
   `notFound` and `outOfMemory`. Where a call threw a `StateError` or a fixed
   text for something the engine refused, it now throws an `AviaryException`.
 - A node can drop old blocks: `Node.prune(height)`, which never drops the newest.
   Until now a long running node kept every block in memory. A credential gate
   can forget the admissions of past epochs: `CredentialGate.forgetAdmissionsBefore(epoch)`.
+- Windows desktop (x64) is supported.
 - iOS and macOS: the engine is a dynamic framework embedded in the app. The
   static archive earlier versions shipped was dropped by the linker, so an app
   could not find the engine.

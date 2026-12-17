@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+	bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 )
 
 func ok(t *testing.T) func([]byte, error) []byte {

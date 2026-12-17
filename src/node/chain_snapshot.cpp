@@ -37,12 +37,8 @@ void check_archive(const BlockStore& archive, const Bytes& encoded, const BlockH
       throw std::invalid_argument("chain snapshot: archived block does not belong at its height");
     if (h != archive.first_height() && header.parent_hash != expected_parent)
       throw std::invalid_argument("chain snapshot: archived blocks do not link");
-    if (compute_tx_root(sb.block.transactions) != header.tx_root)
-      throw std::invalid_argument("chain snapshot: archived transactions do not match their header");
-    if (header.version >= 3 && compute_anchor_root(sb.block.anchors) != header.anchor_root)
-      throw std::invalid_argument("chain snapshot: archived anchors do not match their header");
-    if (header.version >= 4 && compute_ops_root(sb.block.ops) != header.ops_root)
-      throw std::invalid_argument("chain snapshot: archived registry operations do not match their header");
+    if (!body_matches_header(sb.block))
+      throw std::invalid_argument("chain snapshot: an archived block does not match its header");
     expected_parent = header.hash();
     if (sb.commit.height != h || sb.commit.block_id != expected_parent)
       throw std::invalid_argument("chain snapshot: archived certificate is for another block");

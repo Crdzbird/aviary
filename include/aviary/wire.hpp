@@ -57,9 +57,8 @@ struct EvidenceMsg {
   consensus::Evidence evidence;
 };
 
-/// A Tendermint consensus message. A proposal carries the full [block]; a
-/// prevote/precommit carries a BLS [signature] over the vote. [has_value] is
-/// false for a nil vote.
+/// A Tendermint consensus message, with the sender's BLS [signature] over it. A
+/// proposal also carries the full [block]. [has_value] is false for a nil vote.
 struct ConsensusMsg {
   std::uint8_t kind = 0;  ///< 0 = proposal, 1 = prevote, 2 = precommit
   std::uint64_t height = 0;
@@ -68,7 +67,7 @@ struct ConsensusMsg {
   bool has_value = false;
   Hash block_id{};            ///< the value (valid iff has_value)
   std::int64_t valid_round = -1;  ///< proposal only
-  Bytes signature;            ///< BLS vote signature (votes only)
+  Bytes signature;            ///< over proposal_, prevote_ or vote_signing_bytes
   Bytes block;                ///< encoded Block (proposals only)
 };
 

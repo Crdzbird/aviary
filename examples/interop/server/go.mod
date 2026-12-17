@@ -3,7 +3,7 @@ module interop
 go 1.26.0
 
 require (
-	github.com/Crdzbird/aviary/bridge/bindings/go v1.1.1
+	github.com/Crdzbird/aviary/bridge/bindings/go/v2 v2.0.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -16,4 +16,4 @@ require (
 )
 
 // Local sibling checkouts (neither published yet).
-replace github.com/Crdzbird/aviary/bridge/bindings/go => ../../../bridge/bindings/go
+replace github.com/Crdzbird/aviary/bridge/bindings/go/v2 => ../../../bridge/bindings/go

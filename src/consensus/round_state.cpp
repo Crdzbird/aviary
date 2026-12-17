@@ -1,7 +1,8 @@
-#include <map>
-#include <set>
 #include "aviary/round_state.hpp"
 
+#include <algorithm>
+#include <map>
+#include <set>
 #include <utility>
 
 namespace aviary::consensus {
@@ -65,6 +66,29 @@ bool RoundStateMachine::relies_on(const Hash& value) const {
   return false;
 }
 
+bool RoundStateMachine::has_proposal(std::uint32_t round, const Hash& value, std::int64_t valid_round) const {
+  const std::vector<Proposal>& known = proposals_at(round);
+  return std::find(known.begin(), known.end(), Proposal{value, valid_round}) != known.end();
+}
+
+void RoundStateMachine::forget(const Hash& value) {
+  for (auto& [round, proposals] : proposals_)
+    std::erase_if(proposals, [&](const Proposal& p) { return p.value == value; });
+}
+
+const std::vector<RoundStateMachine::Proposal>& RoundStateMachine::proposals_at(std::uint32_t round) const {
+  static const std::vector<Proposal> none;
+  const auto it = proposals_.find(round);
+  return it == proposals_.end() ? none : it->second;
+}
+
+std::uint64_t RoundStateMachine::votes_for(const Votes& votes, std::uint32_t round, const Value& value) const {
+  const auto rit = votes.find(round);
+  if (rit == votes.end()) return 0;
+  const auto vit = rit->second.find(value);
+  return vit == rit->second.end() ? 0 : power_of(vit->second);
+}
+
 void RoundStateMachine::start_round(std::uint32_t round, std::vector<Action>& out) {
   round_ = round;
   step_ = Step::kPropose;
@@ -90,8 +114,9 @@ std::vector<Action> RoundStateMachine::receive(const ConsensusMessage& msg) {
   switch (msg.kind) {
     case ConsensusMessage::Kind::kProposal:
       // Only the round's proposer can propose.
-      if (msg.sender == cfg_.proposer(msg.round)) {
-        proposals_[msg.round] = Proposal{msg.value, msg.valid_round, true};
+      if (msg.sender == cfg_.proposer(msg.round) && msg.value &&
+          !has_proposal(msg.round, *msg.value, msg.valid_round)) {
+        proposals_[msg.round].push_back(Proposal{msg.value, msg.valid_round});
       }
       break;
     case ConsensusMessage::Kind::kPrevote:
@@ -137,11 +162,11 @@ void RoundStateMachine::try_transitions(std::vector<Action>& out) {
 
     // Rule (line 22): PROPOSAL in current round with vr = -1, while step = propose.
     if (step_ == Step::kPropose) {
-      auto it = proposals_.find(round_);
-      if (it != proposals_.end() && it->second.present && it->second.valid_round == -1) {
-        const Value& v = it->second.value;
-        const bool ok = v.has_value() && cfg_.valid(*v) &&
-                        (locked_round_ == -1 || locked_value_ == v);
+      const auto& known = proposals_at(round_);
+      const auto it = std::find_if(known.begin(), known.end(), [](const Proposal& p) { return p.valid_round == -1; });
+      if (it != known.end()) {
+        const Value v = it->value;
+        const bool ok = cfg_.valid(*v) && (locked_round_ == -1 || locked_value_ == v);
         out.push_back(broadcast(ConsensusMessage::Kind::kPrevote, round_, ok ? v : Value{}));
         step_ = Step::kPrevote;
         progress = true;
@@ -152,25 +177,18 @@ void RoundStateMachine::try_transitions(std::vector<Action>& out) {
     // Rule (line 28): PROPOSAL with valid vr AND 2f+1 prevotes for id(v) in vr,
     // while step = propose and 0 <= vr < round.
     if (step_ == Step::kPropose) {
-      auto it = proposals_.find(round_);
-      if (it != proposals_.end() && it->second.present) {
-        const std::int64_t vr = it->second.valid_round;
-        const Value& v = it->second.value;
-        if (vr >= 0 && vr < static_cast<std::int64_t>(round_) && v.has_value()) {
-          auto pit = prevotes_.find(static_cast<std::uint32_t>(vr));
-          std::uint64_t p = 0;
-          if (pit != prevotes_.end()) {
-            auto vit = pit->second.find(v);
-            if (vit != pit->second.end()) p = power_of(vit->second);
-          }
-          if (p >= quorum()) {
-            const bool ok = cfg_.valid(*v) && (locked_round_ <= vr || locked_value_ == v);
-            out.push_back(broadcast(ConsensusMessage::Kind::kPrevote, round_, ok ? v : Value{}));
-            step_ = Step::kPrevote;
-            progress = true;
-            continue;
-          }
-        }
+      const auto& known = proposals_at(round_);
+      const auto it = std::find_if(known.begin(), known.end(), [this](const Proposal& p) {
+        return p.valid_round >= 0 && p.valid_round < static_cast<std::int64_t>(round_) &&
+               votes_for(prevotes_, static_cast<std::uint32_t>(p.valid_round), p.value) >= quorum();
+      });
+      if (it != known.end()) {
+        const Value v = it->value;
+        const bool ok = cfg_.valid(*v) && (locked_round_ <= it->valid_round || locked_value_ == v);
+        out.push_back(broadcast(ConsensusMessage::Kind::kPrevote, round_, ok ? v : Value{}));
+        step_ = Step::kPrevote;
+        progress = true;
+        continue;
       }
     }
 
@@ -189,42 +207,33 @@ void RoundStateMachine::try_transitions(std::vector<Action>& out) {
     // Rule (line 36): PROPOSAL in current round AND 2f+1 prevotes for id(v),
     // valid(v), while step >= prevote, the first time this round.
     if (step_ >= Step::kPrevote && upon_prevote_quorum_done_.count(round_) == 0) {
-      auto it = proposals_.find(round_);
-      if (it != proposals_.end() && it->second.present && it->second.value.has_value()) {
-        const Value& v = it->second.value;
-        auto pit = prevotes_.find(round_);
-        std::uint64_t p = 0;
-        if (pit != prevotes_.end()) {
-          auto vit = pit->second.find(v);
-          if (vit != pit->second.end()) p = power_of(vit->second);
+      const auto& known = proposals_at(round_);
+      const auto it = std::find_if(known.begin(), known.end(), [this](const Proposal& p) {
+        return votes_for(prevotes_, round_, p.value) >= quorum() && cfg_.valid(*p.value);
+      });
+      if (it != known.end()) {
+        const Value v = it->value;
+        if (step_ == Step::kPrevote) {
+          locked_value_ = v;
+          locked_round_ = static_cast<std::int64_t>(round_);
+          out.push_back(broadcast(ConsensusMessage::Kind::kPrecommit, round_, v));
+          step_ = Step::kPrecommit;
         }
-        if (cfg_.valid(*v) && p >= quorum()) {
-          if (step_ == Step::kPrevote) {
-            locked_value_ = v;
-            locked_round_ = static_cast<std::int64_t>(round_);
-            out.push_back(broadcast(ConsensusMessage::Kind::kPrecommit, round_, v));
-            step_ = Step::kPrecommit;
-          }
-          valid_value_ = v;
-          valid_round_ = static_cast<std::int64_t>(round_);
-          upon_prevote_quorum_done_.insert(round_);
-          progress = true;
-          continue;
-        }
+        valid_value_ = v;
+        valid_round_ = static_cast<std::int64_t>(round_);
+        upon_prevote_quorum_done_.insert(round_);
+        progress = true;
+        continue;
       }
     }
 
     // Rule (line 44): 2f+1 prevotes for nil in current round, while step = prevote.
     if (step_ == Step::kPrevote) {
-      auto pit = prevotes_.find(round_);
-      if (pit != prevotes_.end()) {
-        auto nit = pit->second.find(Value{});
-        if (nit != pit->second.end() && power_of(nit->second) >= quorum()) {
-          out.push_back(broadcast(ConsensusMessage::Kind::kPrecommit, round_, Value{}));
-          step_ = Step::kPrecommit;
-          progress = true;
-          continue;
-        }
+      if (votes_for(prevotes_, round_, Value{}) >= quorum()) {
+        out.push_back(broadcast(ConsensusMessage::Kind::kPrecommit, round_, Value{}));
+        step_ = Step::kPrecommit;
+        progress = true;
+        continue;
       }
     }
 
@@ -243,26 +252,21 @@ void RoundStateMachine::try_transitions(std::vector<Action>& out) {
     // Rule (line 49): PROPOSAL at any round r AND 2f+1 precommits for id(v) at r,
     // while not yet decided -> decide v.
     if (!decision_.has_value()) {
-      bool decided_now = false;
-      for (const auto& [r, prop] : proposals_) {
-        if (!prop.present || !prop.value.has_value()) continue;
-        auto pit = precommits_.find(r);
-        if (pit == precommits_.end()) continue;
-        auto vit = pit->second.find(prop.value);
-        if (vit == pit->second.end()) continue;
-        if (power_of(vit->second) >= quorum() &&
-            (cfg_.finalizable ? cfg_.finalizable(*prop.value) : cfg_.valid(*prop.value))) {
-          decision_ = prop.value;
-          Action d;
-          d.kind = Action::Kind::kDecide;
-          d.round = r;
-          d.value = prop.value;
-          out.push_back(d);
-          decided_now = true;
-          break;
-        }
+      for (const auto& [r, known] : proposals_) {
+        const auto it = std::find_if(known.begin(), known.end(), [&, round = r](const Proposal& p) {
+          return votes_for(precommits_, round, p.value) >= quorum() &&
+                 (cfg_.finalizable ? cfg_.finalizable(*p.value) : cfg_.valid(*p.value));
+        });
+        if (it == known.end()) continue;
+        decision_ = it->value;
+        Action d;
+        d.kind = Action::Kind::kDecide;
+        d.round = r;
+        d.value = it->value;
+        out.push_back(d);
+        break;
       }
-      if (decided_now) {
+      if (decision_.has_value()) {
         progress = true;
         continue;
       }

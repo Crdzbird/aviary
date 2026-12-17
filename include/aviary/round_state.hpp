@@ -85,6 +85,10 @@ class RoundStateMachine {
   std::int64_t locked_round() const { return locked_round_; }
   /// Whether this exact vote was already received.
   bool has_vote(ConsensusMessage::Kind kind, std::uint32_t round, const Value& value, std::uint32_t sender) const;
+  /// Whether this exact proposal was already received.
+  bool has_proposal(std::uint32_t round, const Hash& value, std::int64_t valid_round) const;
+  /// Drops every proposal of [value]; call it when its block is released.
+  void forget(const Hash& value);
   /// Whether the decision may still depend on [value]: we voted for it, we are
   /// locked on it, or more than a third of the power voted for it in one round.
   bool relies_on(const Hash& value) const;
@@ -112,10 +116,12 @@ class RoundStateMachine {
   struct Proposal {
     Value value{};
     std::int64_t valid_round = -1;
-    bool present = false;
+    bool operator==(const Proposal&) const = default;
   };
   using Votes = std::map<std::uint32_t, std::map<Value, std::set<std::uint32_t>>>;  // round -> value -> senders
-  std::map<std::uint32_t, Proposal> proposals_;                        // round -> proposer's proposal
+  /// round -> its proposer's proposals, in order of arrival. An honest one
+  /// makes a single proposal; from another, the quorum may settle on any.
+  std::map<std::uint32_t, std::vector<Proposal>> proposals_;
   Votes prevotes_;
   Votes precommits_;
   std::map<std::uint32_t, std::set<std::uint32_t>> any_msg_;           // round -> senders (round-skip)
@@ -129,6 +135,8 @@ class RoundStateMachine {
   std::uint64_t power_of(const std::set<std::uint32_t>& s) const;
   std::uint64_t quorum() const;   // 2f+1 (by power)
   std::uint64_t f_plus_1() const; // f+1  (by power)
+  std::uint64_t votes_for(const Votes& votes, std::uint32_t round, const Value& value) const;  // by power
+  const std::vector<Proposal>& proposals_at(std::uint32_t round) const;
   bool is_proposer(std::uint32_t round) const { return cfg_.proposer(round) == cfg_.me; }
 
   void start_round(std::uint32_t round, std::vector<Action>& out);
