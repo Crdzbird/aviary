@@ -26,6 +26,8 @@
 - The Linux engines need glibc 2.35 or newer (built on Ubuntu 22.04, with
   libstdc++ linked in).
 - Needs `code_assets` 2.2, `crypto` 3.0.8 and `ffi` 2.2.
+- The WebAssembly engine no longer ships inside Android, iOS and desktop
+  Flutter apps, which saves 1.2 MB. Needs Flutter 3.41 or later to take effect.
 
 ## 1.1.1
 

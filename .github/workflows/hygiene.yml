@@ -23,3 +23,5 @@ jobs:
         run: |
           n="$(git ls-files | grep 'aviary_c\.h$' | xargs md5sum | awk '{print $1}' | sort -u | wc -l)"
           if [ "$n" != "1" ]; then git ls-files | grep 'aviary_c\.h$' | xargs md5sum; exit 1; fi
+      - name: Engines within their size budgets
+        run: bash scripts/release/check_sizes.sh

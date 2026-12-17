@@ -5,7 +5,7 @@
 - **Breaking:** the plugin carries its own engine and no longer depends on or
   re-exports `cipherbird`. An app that calls CipherBird adds `cipherbird` to
   its own pubspec; both run side by side.
-- The Android library is 3.9 MB on arm64 and needs no second library; the iOS
+- The Android library is 3.4 MB on arm64 and needs no second library; the iOS
   and macOS directories each ship only their own platform's framework.
 - The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL
   3.5.10, liboqs 0.17.0, libsecp256k1 0.8.0, blst 0.3.17). Data sealed and

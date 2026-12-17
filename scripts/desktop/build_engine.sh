@@ -86,5 +86,7 @@ fi
 [[ "$HAVE" == "$WANT" ]] || die "$ASSET exports $HAVE aviary_ functions, the header declares $WANT"
 [[ "$LEAK" == 0 ]] || die "$ASSET exports $LEAK CipherBird or dependency symbols"
 
+bash "$ROOT/scripts/release/check_sizes.sh" "$OUT/$ASSET"
+
 ( cd "$OUT" && if command -v sha256sum > /dev/null; then sha256sum "$ASSET"; else shasum -a 256 "$ASSET"; fi ) > "$OUT/$ASSET.sha256"
 echo "built $OUT/$ASSET ($HAVE exports, $(du -h "$OUT/$ASSET" | cut -f1)): $(cut -d' ' -f1 "$OUT/$ASSET.sha256")"

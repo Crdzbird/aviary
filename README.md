@@ -523,8 +523,9 @@ Hardening builds: `-DAVIARY_SANITIZE=ON` for AddressSanitizer and UBSan,
 `-DAVIARY_SANITIZE_THREAD=ON` for ThreadSanitizer, and
 `-DAVIARY_BUILD_FUZZERS=ON` for the libFuzzer harnesses over the codec, the
 snapshot decoder and the C ABI. Distribution builds default to link time
-optimization and dead section elimination; the shipped engines are 7 MB on
-Linux and 6 MB on Android.
+optimization and dead section elimination; the engines take 3.4 MB on
+Android arm64, 2.9 MB on iOS, 3.7 MB on macOS and 5 to 7 MB on Linux. CI
+holds each one to a budget (`scripts/release/engine_budgets.txt`).
 
 Native artifacts for every platform, the two commit procedure for C ABI
 changes and the publishing steps are in [`docs/MOBILE.md`](docs/MOBILE.md).
