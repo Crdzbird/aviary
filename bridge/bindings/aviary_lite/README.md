@@ -50,9 +50,9 @@ dependencies:
   aviary_lite: ^2.0.0
 ```
 
-Android, iOS, macOS and Linux desktop are supported. The native library is
-bundled per platform and loaded automatically (on Linux through
-`aviary_dart`'s build hook, so a Linux app needs no setup); call `Aviary.ensureInitialized()`
+Android, iOS, macOS, Linux and Windows are supported. The native library is
+bundled per platform and loaded automatically (on Linux and Windows through
+`aviary_dart`'s build hook, so an app needs no setup); call `Aviary.ensureInitialized()`
 once at start to warm it off the UI isolate.
 
 ## Use
