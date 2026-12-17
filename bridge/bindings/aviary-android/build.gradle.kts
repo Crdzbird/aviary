@@ -1,31 +1,21 @@
-// Aviary for Android - standalone library (AAR).
-//
-// Bundles the prebuilt native pair (libaviary_c.so + the libcipherbird_c.so
-// it links) per ABI under src/main/jniLibs/<abi>/, and an auto-registered
-// AviaryStartup ContentProvider that warms them off the main thread at
-// launch - so the first call into the native layer pays no load cost and the
-// warm-up never blocks startup (the Android analog of the Flutter Isolate /
-// Node worker_thread preload).
-//
-//   dependencies { implementation("com.aviary:aviary-android:1.0.0") }
-//
-// Publish locally with:  ./gradlew :aviary-android:publishToMavenLocal
 plugins {
-    // AGP 9+ provides built-in Kotlin compilation - no kotlin.android plugin.
     id("com.android.library")
     id("maven-publish")
 }
 
 group = "com.aviary"
-version = "1.1.1"
+version = file("../../../VERSION").readText().trim()
 
 android {
     namespace = "com.aviary.android"
     compileSdk = 36
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         minSdk = 24
         consumerProguardFiles("consumer-rules.pro")
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
 
     compileOptions {
@@ -33,15 +23,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDirs("src/main/jniLibs")
+    // The API is the JVM binding's own; only NativeBinding differs here.
+    sourceSets.named("main") { java.directories += "../jvm/src" }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 
-    // The prebuilt .so are already release-stripped; keep them as-is.
-    packaging {
-        jniLibs.keepDebugSymbols.add("**/*.so")
+    lint {
+        abortOnError = true
+        error += "NewApi"
     }
 
     publishing {
@@ -55,12 +49,20 @@ kotlin {
     }
 }
 
-afterEvaluate {
-    publishing {
-        publications {
-            create<MavenPublication>("release") {
-                from(components["release"])
-                artifactId = "aviary-android"
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            artifactId = "aviary-android"
+            afterEvaluate { from(components["release"]) }
+            pom {
+                name = "aviary-android"
+                description = "Aviary for Android: the API and the engine it runs on."
+                url = "https://github.com/Crdzbird/aviary"
+                licenses {
+                    license {
+                        name = "MIT"
+                    }
+                }
             }
         }
     }

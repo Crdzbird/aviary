@@ -5,7 +5,10 @@
 # engine is staged for every package:
 #   AviaryC.xcframework   aviary and aviary_lite (each platform directory gets
 #                         its own slices) and the Swift package (all of them)
-#   libaviary_c.dylib     aviary_dart, the npm package and the JVM jar (macOS)
+#   libaviary_c.dylib     aviary_dart, the npm package and the JVM jar (macOS,
+#                         one per architecture)
+# The macOS framework holds both architectures, because a Flutter release
+# build makes a universal app.
 #
 # macOS links the released CipherBird archive; the iOS slices link archives
 # built by scripts/cipherbird/build_archives.sh (override the checkout with
@@ -29,8 +32,9 @@ done
 TAG="$(sed -n 's/^set(AVIARY_CIPHERBIRD_TAG "\(.*\)")$/\1/p' "$ROOT/cmake/cipherbird_pin.cmake")"
 
 build_library() {
-  local slice="$1" flags
-  flags=(-DCMAKE_BUILD_TYPE=Release -DAVIARY_BUILD_TESTS=OFF -DCMAKE_OSX_ARCHITECTURES=arm64)
+  local slice="$1" arch="$2" name="$1" flags
+  [[ "$arch" == arm64 ]] || name="$slice-$arch"
+  flags=(-DCMAKE_BUILD_TYPE=Release -DAVIARY_BUILD_TESTS=OFF "-DCMAKE_OSX_ARCHITECTURES=$arch")
   if [[ "$slice" == macosx ]]; then
     flags+=(-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DAVIARY_CIPHERBIRD_RELEASE=ON)
     [[ -z "${AVIARY_CIPHERBIRD_CACHE:-}" ]] || flags+=("-DAVIARY_CIPHERBIRD_CACHE=$AVIARY_CIPHERBIRD_CACHE")
@@ -39,21 +43,26 @@ build_library() {
       "-DCIPHERBIRD_ROOT=$SOURCE" "-DCIPHERBIRD_C_INCLUDE_DIR=$SOURCE/bridge"
       "-DCIPHERBIRD_C_LIBRARY=$SOURCE/build/ios/$slice/libcipherbird_c_merged.a;-framework Security;-framework CoreFoundation")
   fi
-  rm -rf "${BUILD:?}/$slice"
-  cmake -S "$ROOT" -B "$BUILD/$slice" -G Ninja "${flags[@]}" > "$BUILD/$slice.log" 2>&1 \
-    || { tail -40 "$BUILD/$slice.log"; die "configuring $slice failed"; }
-  cmake --build "$BUILD/$slice" --target aviary_c >> "$BUILD/$slice.log" 2>&1 \
-    || { tail -40 "$BUILD/$slice.log"; die "building $slice failed"; }
-  grep -qx "revision $TAG" "$BUILD/$slice/cipherbird_revision.txt" || die "$slice does not bundle CipherBird $TAG"
+  rm -rf "${BUILD:?}/$name"
+  cmake -S "$ROOT" -B "$BUILD/$name" -G Ninja "${flags[@]}" > "$BUILD/$name.log" 2>&1 \
+    || { tail -40 "$BUILD/$name.log"; die "configuring $name failed"; }
+  cmake --build "$BUILD/$name" --target aviary_c >> "$BUILD/$name.log" 2>&1 \
+    || { tail -40 "$BUILD/$name.log"; die "building $name failed"; }
+  grep -qx "revision $TAG" "$BUILD/$name/cipherbird_revision.txt" || die "$name does not bundle CipherBird $TAG"
 }
 
 check_library() {
-  local lib="$1" extra have
-  extra="$(otool -L "$lib" | tail -n +3 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/Library/)' || true)"
+  local lib="$1" arch
+  for arch in $(lipo -archs "$lib"); do check_slice "$lib" "$arch"; done
+}
+
+check_slice() {
+  local lib="$1" arch="$2" extra have
+  extra="$(otool -arch "$arch" -L "$lib" | tail -n +3 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/Library/)' || true)"
   [[ -z "$extra" ]] || die "$lib needs more than the system libraries: $extra"
-  extra="$(nm -gU "$lib" | awk '{print $3}' | grep -v '^_aviary_' || true)"
+  extra="$(nm -arch "$arch" -gU "$lib" | awk '{print $3}' | grep -v '^_aviary_' || true)"
   [[ -z "$extra" ]] || die "$lib exports more than aviary_*: $(echo "$extra" | head -3)"
-  have="$(nm -gU "$lib" | grep -c ' _aviary_')"
+  have="$(nm -arch "$arch" -gU "$lib" | grep -c ' _aviary_')"
   [[ "$have" == "$WANT" ]] || die "$lib exports $have functions, the header declares $WANT"
 }
 
@@ -95,7 +104,11 @@ make_framework() {
     id="@rpath/$NAME.framework/$NAME"
   fi
   mkdir -p "$body/Headers" "$body/Modules" "$resources"
-  cp "$BUILD/$slice/libaviary_c.dylib" "$body/$NAME"
+  if [[ "$slice" == macosx ]]; then
+    lipo -create "$BUILD"/macosx{,-x86_64}/libaviary_c.dylib -output "$body/$NAME"
+  else
+    cp "$BUILD/$slice/libaviary_c.dylib" "$body/$NAME"
+  fi
   install_name_tool -id "$id" "$body/$NAME" 2> /dev/null
   strip -x "$body/$NAME" 2> /dev/null
   check_library "$body/$NAME"
@@ -123,7 +136,8 @@ assemble() {
 
 mkdir -p "$BUILD"
 for slice in "${SLICES[@]}"; do
-  build_library "$slice"
+  build_library "$slice" arm64
+  [[ "$slice" != macosx ]] || build_library "$slice" x86_64
   make_framework "$slice"
 done
 [[ ${#SLICES[@]} -eq 3 ]] || exit 0
@@ -133,13 +147,20 @@ for plugin in aviary aviary_lite; do
   assemble "$BINDINGS/$plugin/ios/$plugin" iphoneos iphonesimulator
   assemble "$BINDINGS/$plugin/macos/$plugin" macosx
 done
-assemble "$BINDINGS/swift/Vendor" iphoneos iphonesimulator macosx
+bash "$ROOT/scripts/apple/stage_swift.sh"
 
-DYLIB="$BINDINGS/dart/native/darwin-arm64/libaviary_c.dylib"
-mkdir -p "$(dirname "$DYLIB")"
-cp "$BUILD/macosx/libaviary_c.dylib" "$DYLIB"
-install_name_tool -id "@rpath/libaviary_c.dylib" "$DYLIB" 2> /dev/null
-strip -x "$DYLIB" 2> /dev/null
-codesign -f -s - "$DYLIB" 2> /dev/null
-check_library "$DYLIB"
-echo "staged $DYLIB"
+stage_dylib() {
+  local dylib="$BINDINGS/dart/native/$2/libaviary_c.dylib"
+  mkdir -p "$(dirname "$dylib")"
+  cp "$BUILD/$1/libaviary_c.dylib" "$dylib"
+  install_name_tool -id "@rpath/libaviary_c.dylib" "$dylib" 2> /dev/null
+  strip -x "$dylib" 2> /dev/null
+  codesign -f -s - "$dylib" 2> /dev/null
+  check_library "$dylib"
+  echo "staged $dylib"
+}
+stage_dylib macosx darwin-arm64
+stage_dylib macosx-x86_64 darwin-x64
+for arch in arm64 amd64; do
+  bash "$ROOT/scripts/build_static_archive.sh" --arch "$arch" "$BINDINGS/go/aviary/libaviary_c_darwin_$arch.a"
+done

@@ -151,4 +151,8 @@ func (b *AddressBook) Records() ([][]byte, error) {
 func (b *AddressBook) Encode() ([]byte, error) { return takeBuf(C.aviary_address_book_encode(b.h)) }
 
 // Free releases the book.
-func (b *AddressBook) Free() { C.aviary_address_book_free(b.h) }
+// Free releases the AddressBook. Calling it again does nothing.
+func (b *AddressBook) Free() {
+	C.aviary_address_book_free(b.h)
+	b.h = nil
+}

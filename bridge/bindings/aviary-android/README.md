@@ -1,44 +1,71 @@
 # aviary-android
 
-Standalone Android library (AAR) for Aviary. Bundles the prebuilt native
-pair (`libaviary_c.so` + the `libcipherbird_c.so` it links) per ABI and an
-**auto-registered off-thread preload**.
+Aviary for Android apps that do not use Flutter, as one AAR. It carries the
+engine and the same Java API as the [JVM binding](../jvm/README.md), compiled
+from the same source files. Nothing else has to be installed.
+
+- Android 7 (API 24) and later, on 64-bit and 32-bit ARM and on x86_64
+- no dependencies other than the Kotlin standard library
+- ready for R8: the rules it needs are inside the AAR
+
+## Use it
 
 ```kotlin
-// Optional explicit warm-up (also happens automatically at launch via the
-// bundled AviaryStartup ContentProvider - no code needed):
-Aviary.preload { ready -> /* ready == true */ }
-
-// Synchronous readiness check; the first native call pays no load cost.
-if (Aviary.isReady) { /* ... */ }
+dependencies {
+    implementation("com.aviary:aviary-android:<version>")
+}
 ```
 
-## Isolated preload (no blocking, no await)
+```kotlin
+import aviary.Aviary
 
-Like the Flutter package's `Isolate.run` and the npm package's `worker_thread`,
-the native libraries are warmed **off the main thread**:
+Aviary().use { aviary ->
+    aviary.createNode(1).use { node ->
+        val alice = node.newAccount()
+        node.credit(alice.address(), 100)
+        node.submitTransfer(alice.secret(), ByteArray(32), 40, 0)
+        node.produceBlock(1)
+        println(node.balance(alice.address()))
+    }
+}
+```
 
-- **Automatic** - a manifest-registered `ContentProvider` (`AviaryStartup`)
-  runs `onCreate()` very early in app launch and maps the libraries on a
-  background daemon thread. Just depending on the AAR enables it.
-- **Explicit** - `Aviary.preload()` does the same on demand.
+The [surface and the lifetimes](../jvm/README.md#surface) are those of the JVM
+binding. Calls run on the calling thread, so keep long ones (sealing with a
+passphrase, producing large blocks) off the main thread. An exception thrown
+inside a callback goes to the thread's uncaught exception handler, which on
+Android ends the app.
 
-`System.loadLibrary` is a process-global `dlopen`, so warming on a background
-thread makes the libraries already-mapped by the time app code calls into them;
-load order is cipherbird -> aviary (aviary_c links cipherbird_c).
+## Loading
 
-## Calling the C ABI
+The engine loads on first use. To keep that off the main thread, the AAR
+registers a `ContentProvider`, `AviaryStartup`, that loads it in the background
+when the app launches. `AviaryLoader.preload { ready -> }` does the same on
+demand, and `AviaryLoader.isReady` tells whether it is loaded. An app that does
+not want the provider can remove it in its manifest:
 
-Android's ART has no Project-Panama FFM, so the callable `aviary_*` C ABI
-is reached through a thin JNI shim compiled with the NDK (one `JNIEXPORT`
-wrapper per function), or - most commonly - through the **`aviary`** or **`aviary_lite`**
-plugin if the app is Flutter. This module owns the **packaging + isolated
-preload**; the JNI surface is the documented integration point and extends one
-function at a time against `bridge/aviary_c.h`.
+```xml
+<provider
+  android:name="com.aviary.android.AviaryStartup"
+  android:authorities="${applicationId}.aviary-startup"
+  tools:node="remove" />
+```
 
-## Build / publish
+## Build and publish
+
+Needs the Android SDK with NDK 30.0.16248370 and CMake 3.22.1.
 
 ```bash
-./gradlew :aviary-android:assembleRelease        # produces the .aar
-./gradlew :aviary-android:publishToMavenLocal    # ~/.m2
+./gradlew assembleRelease
 ```
+
+```bash
+./gradlew publishToMavenLocal
+```
+
+`scripts/ci/android_package_test.sh <device serial>` publishes the library to an
+empty repository, builds a shrunk app that depends on it and runs that app.
+
+`src/main/java` holds the JNI side of the API and `src/main/cpp` the native half.
+The table of functions is generated from the names the API uses, so a function
+that is missing from `bridge/aviary_c.h` fails the build.

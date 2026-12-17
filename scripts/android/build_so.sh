@@ -8,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 : "${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME}"
 export ANDROID_NDK_HOME
-ABIS="${AVIARY_ANDROID_ABIS:-arm64-v8a x86_64}"
+ABIS="${AVIARY_ANDROID_ABIS:-arm64-v8a armeabi-v7a x86_64}"
 BUILD="$ROOT/build-android"
 WANT="$(grep -c '^AVIARY_API' "$ROOT/bridge/aviary_c.h")"
 TAG="$(sed -n 's/^set(AVIARY_CIPHERBIRD_TAG "\(.*\)")$/\1/p' "$ROOT/cmake/cipherbird_pin.cmake")"

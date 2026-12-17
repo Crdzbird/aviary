@@ -17,16 +17,9 @@ final class EngineTarget {
 
   const EngineTarget._(this.slot, this.fileName);
 
-  /// The directory under native/ that may hold a staged engine.
+  /// The directory under native/ that holds the engine.
   final String slot;
 
   /// The library file the loader opens: libaviary_c.so or aviary_c.dll.
   final String fileName;
-
-  /// The release asset name: libaviary_c-linux-x64.so,
-  /// libaviary_c-linux-arm64.so or aviary_c-windows-x64.dll.
-  String get assetName {
-    final dot = fileName.lastIndexOf('.');
-    return '${fileName.substring(0, dot)}-$slot${fileName.substring(dot)}';
-  }
 }

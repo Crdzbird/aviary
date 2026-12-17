@@ -113,10 +113,8 @@ flutter build linux     # bundle/lib/libaviary_c.so
 flutter build windows   # aviary_c.dll next to the executable
 ```
 
-The engine is CI built, attested and pinned by SHA-256 in `aviary_dart`;
-with this package from pub.dev the hook downloads the engine of its
-version from the GitHub release and refuses any other file, and with a
-path or git dependency it builds the engine from the sources instead. Each
+The engine is built and attested by CI and ships inside `aviary_dart`, so a
+build downloads nothing. Each
 engine is self contained: CipherBird and its dependencies are linked in
 with their symbols kept private, so it needs only the system C library,
 exports no `cipherbird_*` symbol, and loads next to the `cipherbird`
@@ -126,5 +124,5 @@ release it was built from. The design, the `hooks.user_defines` switches
 and the end user and build machine requirements are in the `aviary_dart`
 README, "Linux and Windows engines". In short: users need glibc 2.35 or
 newer on Linux, or Windows 10 or 11 on x64, and nothing else; a build
-machine needs HTTPS to GitHub, or for a source build CMake, Ninja and a
+machine needs only Flutter, or for a source build CMake, Ninja and a
 C++20 compiler (MinGW-w64 from MSYS2 UCRT64 on Windows).

@@ -15,6 +15,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const koffi = require('koffi');
+const { NativeObject, callbackFailed } = require('./lib/native_object.js');
 // Foreign-component callback prototypes (mirror bridge/aviary_c.h).
 koffi.proto('int AviaryJustifyFn(void* ctx, const uint8_t* block, size_t block_len, uint8_t* out, size_t out_cap, size_t* out_len)');
 koffi.proto('int AviaryVerifyFn(void* ctx, const uint8_t* block, size_t block_len, const uint8_t* justification, size_t just_len)');
@@ -336,15 +337,16 @@ const splitBlob = (blob) => {
 };
 const bytes = (cb) => (!cb.data || Number(cb.len) === 0)
   ? Buffer.alloc(0) : Buffer.from(koffi.decode(cb.data, 'uint8_t', Number(cb.len)));
-function consume(r, op) {
+function consume(r) {
   if ((!r.buf.data || Number(r.buf.len) === 0) && r.error) {
     // Read the NUL-terminated C string the error pointer holds (koffi: length -1
     // decodes to the terminator). Decoding it as 'char *' instead reads a pointer
     // AT the address - a double-indirection that segfaults on the error path.
     const m = koffi.decode(r.error, 'char', -1); fn.strFree(r.error); throw new Error(m);
   }
-  if (!r.buf.data) throw new Error(`${op || 'call'} failed`);
-  const out = bytes(r.buf); fn.bufFree(r.buf); return out;
+  const out = bytes(r.buf);
+  if (r.buf.data) fn.bufFree(r.buf);
+  return out;
 }
 
 // Internal: synchronously load + initialize the native lib. Used by the worker
@@ -384,41 +386,35 @@ function preload() {
 }
 
 // -- A live in-memory chain node (ledger + BFT + mempool + observability) ------
-class Node {
+class Node extends NativeObject {
+  static _free = (h) => fn.nodeFree(h);
   constructor(chainId) {
-    this._h = fn.nodeNew(BigInt(chainId));
-    if (!this._h) throw new Error('node creation failed');
+    super(fn.nodeNew(BigInt(chainId)), 'node creation failed');
   }
-  free() {
-    if (this._h) { if (this._event) { fn.nodeSetEventHook(this._h, null, null); this._event = null; } fn.nodeFree(this._h); this._h = null; }
-  }
-  static _wrap(h) { const n = Object.create(Node.prototype); n._h = h; return n; }
   /** The whole chain as one blob: chain id, genesis credits, every finalized block with its certificate. Pending txs excluded. */
-  snapshot() { return consume(fn.nodeSnapshot(this._h), 'node_snapshot'); }
+  snapshot() { return consume(fn.nodeSnapshot(this._h)); }
   /** The encoded finalized block at height (1 based). */
-  blockAt(height) { return consume(fn.nodeBlockAt(this._h, BigInt(height)), 'node_block_at'); }
+  blockAt(height) { return consume(fn.nodeBlockAt(this._h, BigInt(height))); }
   /** Admit an already signed, encoded transaction; returns its txid. */
-  submitTx(encoded) { return consume(fn.nodeSubmitTx(this._h, u8(encoded), u8(encoded).length), 'node_submit_tx'); }
+  submitTx(encoded) { return consume(fn.nodeSubmitTx(this._h, u8(encoded), u8(encoded).length)); }
   /** Sign a transfer from the key store account at from and admit it; the secret never leaves the engine. */
   submitTransferFromStore(store, from, to, amount, nonce, fee = 0) {
-    return consume(fn.nodeSubmitKs(this._h, store._h, u8(from), u8(to), BigInt(amount), BigInt(nonce), BigInt(fee)), 'node_submit_transfer_keystore');
+    return consume(fn.nodeSubmitKs(this._h, store._h, u8(from), u8(to), BigInt(amount), BigInt(nonce), BigInt(fee)));
   }
   /** cb(json) for every chain event, synchronously from the node call that caused it; null removes the hook. While set, drainEvents() is empty. */
   onEvent(cb) {
-    if (!cb) { fn.nodeSetEventHook(this._h, null, null); this._event = null; return; }
-    const reg = koffi.register((_ctx, json, len) => { try { cb(Buffer.from(koffi.decode(json, 'uint8_t', Number(len))).toString('utf8')); } catch (_) {} }, koffi.pointer('AviaryEventFn'));
-    this._event = reg; fn.nodeSetEventHook(this._h, reg, null);
+    this._listen('event', fn.nodeSetEventHook, 'AviaryEventFn', eventListener(cb));
   }
 
   // Fresh Ed25519 account: 64-byte secret (public = secret[32:64]), 32-byte addr.
   newAccount() {
-    const secret = consume(fn.newAccount(this._h), 'new_account');
+    const secret = consume(fn.newAccount(this._h));
     const publicKey = secret.subarray(32, 64);
     const address = Node.accountAddress(publicKey);
     return { secret, publicKey, address };
   }
   static accountAddress(publicKey) {
-    return consume(ensureLoaded().accountAddress(u8(publicKey), u8(publicKey).length), 'account_address');
+    return consume(ensureLoaded().accountAddress(u8(publicKey), u8(publicKey).length));
   }
 
   // Valid until the first block is produced (reads do NOT seal genesis);
@@ -429,15 +425,15 @@ class Node {
     if (rc !== 0) throw new Error(`credit failed (status ${rc})`);
   }
   submitTransfer(secret, toAddress, amount, nonce) {
-    return consume(fn.submit(this._h, u8(secret), u8(secret).length, u8(toAddress), BigInt(amount), BigInt(nonce)), 'submit_transfer');
+    return consume(fn.submit(this._h, u8(secret), u8(secret).length, u8(toAddress), BigInt(amount), BigInt(nonce)));
   }
   // Ed25519 transfer carrying a priority-fee tip (version-2 envelope) for fee-market priority.
   submitTransferFee(secret, toAddress, amount, nonce, fee) {
-    return consume(fn.submitFee(this._h, u8(secret), u8(secret).length, u8(toAddress), BigInt(amount), BigInt(nonce), BigInt(fee)), 'submit_transfer_fee');
+    return consume(fn.submitFee(this._h, u8(secret), u8(secret).length, u8(toAddress), BigInt(amount), BigInt(nonce), BigInt(fee)));
   }
   // Hybrid (Ed25519 + ML-DSA-65) post-quantum account. Returns {secret, publicKey, address}.
   newAccountHybrid() {
-    const blob = consume(fn.newAccountHybrid(this._h), 'new_account_hybrid');
+    const blob = consume(fn.newAccountHybrid(this._h));
     // [pub_len: 4 bytes big-endian][public][secret]
     const pl = (blob[0] << 24) | (blob[1] << 16) | (blob[2] << 8) | blob[3];
     const publicKey = blob.subarray(4, 4 + pl);
@@ -446,7 +442,7 @@ class Node {
   }
   submitTransferHybrid(secret, publicKey, toAddress, amount, nonce) {
     return consume(fn.submitHybrid(this._h, u8(secret), u8(secret).length,
-      u8(publicKey), u8(publicKey).length, u8(toAddress), BigInt(amount), BigInt(nonce)), 'submit_transfer_hybrid');
+      u8(publicKey), u8(publicKey).length, u8(toAddress), BigInt(amount), BigInt(nonce)));
   }
   produceBlock(timestamp) {
     const out = [0n];
@@ -459,26 +455,22 @@ class Node {
   nonce(address) { return Number(fn.nonce(this._h, u8(address))); }
   /** The nonce the next transfer from address must carry: the committed nonce advanced past every pending transfer from it. */
   nextNonce(address) { return Number(fn.nextNonce(this._h, u8(address))); }
-  stateRoot() { return consume(fn.stateRoot(this._h), 'state_root'); }
-  drainEvents() { return consume(fn.drainEvents(this._h), 'drain_events').toString('utf8'); }
-  metrics() { return consume(fn.metrics(this._h), 'metrics').toString('utf8'); }
-  proveAccount(address) { return consume(fn.proveAccount(this._h, u8(address)), 'prove_account'); }
+  stateRoot() { return consume(fn.stateRoot(this._h)); }
+  drainEvents() { return consume(fn.drainEvents(this._h)).toString('utf8'); }
+  metrics() { return consume(fn.metrics(this._h)).toString('utf8'); }
+  proveAccount(address) { return consume(fn.proveAccount(this._h, u8(address))); }
 }
 
 // A custodial store that seals account signing secrets at rest.
-class KeyStore {
+class KeyStore extends NativeObject {
+  static _free = (h) => fn.ksFree(h);
   constructor(passphrase) {
-    this._h = fn.ksNew(passphrase);
-    if (!this._h) throw new Error('keystore create failed');
+    super(fn.ksNew(passphrase), 'keystore create failed');
   }
-  static _wrap(h) { const k = Object.create(KeyStore.prototype); k._h = h; return k; }
   static load(blob) {
     const b = u8(blob);
-    const h = fn.ksLoad(b, b.length);
-    if (!h) throw new Error('keystore load failed');
-    return KeyStore._wrap(h);  // LOCKED - call unlock()
+    return KeyStore._adopt(fn.ksLoad(b, b.length), 'keystore load failed');  // LOCKED - call unlock()
   }
-  free() { if (this._h) { fn.ksFree(this._h); this._h = null; } }
   addAccount(publicKey, secret) {
     const pk = u8(publicKey), sk = u8(secret), out = Buffer.alloc(32);
     if (fn.ksAdd(this._h, pk, pk.length, sk, sk.length, out) !== 0) {
@@ -486,34 +478,35 @@ class KeyStore {
     }
     return out;
   }
-  reveal(address) { return consume(fn.ksReveal(this._h, u8(address)), 'keystore_reveal'); }
-  serialise() { return consume(fn.ksSerialise(this._h), 'keystore_serialise'); }
+  reveal(address) { return consume(fn.ksReveal(this._h, u8(address))); }
+  serialise() { return consume(fn.ksSerialise(this._h)); }
   unlock(passphrase) { if (fn.ksUnlock(this._h, passphrase) !== 0) throw new Error('keystore unlock failed'); }
   get unlocked() { return fn.ksUnlocked(this._h) === 1; }
   /** Sign a transfer from the stored account without revealing its secret. Returns the encoded transaction. */
   signTransfer({ chainId, from, to, amount, nonce, fee = 0 }) {
-    return consume(fn.ksSign(this._h, BigInt(chainId), u8(from), u8(to), BigInt(amount), BigInt(nonce), BigInt(fee)), 'keystore_sign_transfer');
+    return consume(fn.ksSign(this._h, BigInt(chainId), u8(from), u8(to), BigInt(amount), BigInt(nonce), BigInt(fee)));
   }
   /** A record write signed by the stored account at from (record state model); the scheme follows the stored key. */
   signRecord({ chainId, from, nonce, key, op, value = Buffer.alloc(0) }) {
     const v = u8(value);
-    return consume(fn.ksSignRecord(this._h, BigInt(chainId), u8(from), BigInt(nonce), u8(key), op, v, v.length), 'keystore_sign_record');
+    return consume(fn.ksSignRecord(this._h, BigInt(chainId), u8(from), BigInt(nonce), u8(key), op, v, v.length));
   }
-  publicKey(address) { return consume(fn.ksPublicKey(this._h, u8(address)), 'keystore_public_key'); }
+  publicKey(address) { return consume(fn.ksPublicKey(this._h, u8(address))); }
   has(address) { return fn.ksHas(this._h, u8(address)) === 1; }
-  addresses() { return splitBlobList(consume(fn.ksAddresses(this._h), 'keystore_addresses')); }
+  addresses() { return splitBlobList(consume(fn.ksAddresses(this._h))); }
   /** Forget the master key until the next unlock(). */
   lock() { fn.ksLock(this._h); }
 }
 
 // -- Public API ---------------------------------------------------------------
 // An encrypted mempool (opaque handle). Submissions stay sealed to the proposer.
-class SealedMempool {
-  constructor(capacity = 4096) { this._h = fn.smNew(capacity); }
+class SealedMempool extends NativeObject {
+  static _free = (h) => fn.smFree(h);
+  constructor(capacity = 4096) { super(fn.smNew(capacity), 'sealed mempool creation failed'); }
   add(sealedTx) { return fn.smAdd(this._h, u8(sealedTx), u8(sealedTx).length) === 1; }
   get size() { return Number(fn.smSize(this._h)); }
   reveal(proposerKemSecret, max) {
-    const blob = consume(fn.smReveal(this._h, u8(proposerKemSecret), u8(proposerKemSecret).length, max), 'sealed_mempool_reveal');
+    const blob = consume(fn.smReveal(this._h, u8(proposerKemSecret), u8(proposerKemSecret).length, max));
     const count = (blob[0] << 24) | (blob[1] << 16) | (blob[2] << 8) | blob[3];
     const txs = [];
     let off = 4;
@@ -525,25 +518,23 @@ class SealedMempool {
     }
     return txs;
   }
-  free() { fn.smFree(this._h); }
 }
 
 // A two-round FROST signing ceremony (opaque handle). Free() when done.
-class Ceremony {
+class Ceremony extends NativeObject {
+  static _free = (h) => fn.thCeremonyFree(h);
   constructor(groupPK, message, commitments) {
     const roster = Buffer.concat(commitments.map(u8));
-    this._h = fn.thCeremonyNew(u8(groupPK), u8(message), u8(message).length, roster, roster.length);
-    if (!this._h) throw new Error('threshold ceremony creation failed');
+    super(fn.thCeremonyNew(u8(groupPK), u8(message), u8(message).length, roster, roster.length), 'threshold ceremony creation failed');
   }
-  sign(card, nonces) { return consume(fn.thSign(this._h, u8(card), u8(card).length, u8(nonces)), 'threshold_sign'); }
+  sign(card, nonces) { return consume(fn.thSign(this._h, u8(card), u8(card).length, u8(nonces))); }
   verifyShare(id, publicShare, sigShare) {
     return fn.thVerifyShare(this._h, id, u8(publicShare), u8(sigShare)) === 1;
   }
   aggregate(ids, sigShares) {
     const flat = Buffer.concat(sigShares.map(u8));
-    return consume(fn.thAggregate(this._h, Uint16Array.from(ids), flat, ids.length), 'threshold_aggregate');
+    return consume(fn.thAggregate(this._h, Uint16Array.from(ids), flat, ids.length));
   }
-  free() { fn.thCeremonyFree(this._h); }
 }
 
 // CredentialGate (anonymous membership admission, Option A - unlinkable). An
@@ -555,21 +546,21 @@ class CredentialPolicy {
   constructor(chainId, issuerPublic, header, attributeCount = 4, minTier = 0, mode = 0) {
     this.encoded = mode === 0
       ? consume(fn.credPolicyEncode(BigInt(chainId), u8(issuerPublic), u8(issuerPublic).length,
-          u8(header), u8(header).length, attributeCount, minTier), 'credential_policy_encode')
+          u8(header), u8(header).length, attributeCount, minTier))
       : consume(fn.credPolicyEncodeEx(BigInt(chainId), u8(issuerPublic), u8(issuerPublic).length,
-          u8(header), u8(header).length, attributeCount, minTier, mode), 'credential_policy_encode_ex');
+          u8(header), u8(header).length, attributeCount, minTier, mode));
   }
   // 32-byte commitment to commit into genesis.
-  hash() { return consume(fn.credPolicyHash(this.encoded, this.encoded.length), 'credential_policy_hash'); }
+  hash() { return consume(fn.credPolicyHash(this.encoded, this.encoded.length)); }
   // Issuer side: assemble + BBS-sign a credential (holder-secret blob).
   issue(issuerSecret, memberSecret, tier, notAfter, issuerEpoch) {
     return consume(fn.credIssue(this.encoded, this.encoded.length, u8(issuerSecret), u8(issuerSecret).length,
-      u8(memberSecret), u8(memberSecret).length, tier, BigInt(notAfter), issuerEpoch), 'credential_issue');
+      u8(memberSecret), u8(memberSecret).length, tier, BigInt(notAfter), issuerEpoch));
   }
   // Holder side: an unlinkable presentation for (epoch, scope, challenge).
   present(credential, epoch, scope, challenge) {
     return consume(fn.credPresent(this.encoded, this.encoded.length, u8(credential), u8(credential).length,
-      epoch, scope, u8(challenge), u8(challenge).length), 'credential_present');
+      epoch, scope, u8(challenge), u8(challenge).length));
   }
 
   // -- Option B - pseudonymous (per-epoch Sybil resistance) -------------------
@@ -577,21 +568,21 @@ class CredentialPolicy {
   // returned blob is holder-secret; extractCommitment(blob) is sent to the issuer.
   membershipCommit(memberSecret) {
     return consume(fn.membershipCommit(this.encoded, this.encoded.length,
-      u8(memberSecret), u8(memberSecret).length), 'membership_commit');
+      u8(memberSecret), u8(memberSecret).length));
   }
   // Issuer step 2: blind-sign the holder's commitment (issuer never sees the seed).
   blindIssue(issuerSecret, commitment, tier, notAfter, issuerEpoch) {
     return consume(fn.blindIssue(this.encoded, this.encoded.length, u8(issuerSecret), u8(issuerSecret).length,
-      u8(commitment), u8(commitment).length, tier, BigInt(notAfter), issuerEpoch), 'blind_issue');
+      u8(commitment), u8(commitment).length, tier, BigInt(notAfter), issuerEpoch));
   }
   // Holder step 3: an unlinkable-per-epoch pseudonymous presentation.
   presentPseudonymous(credential, epoch, scope, challenge) {
     return consume(fn.credPresentPseud(this.encoded, this.encoded.length, u8(credential), u8(credential).length,
-      epoch, scope, u8(challenge), u8(challenge).length), 'credential_present_pseudonymous');
+      epoch, scope, u8(challenge), u8(challenge).length));
   }
   /** The answer to an admission challenge wire from a peer that holds credential under this policy. */
   admissionAnswer(credential, wire) {
-    return consume(fn.admAnswer(this.encoded, this.encoded.length, u8(credential), u8(credential).length, u8(wire), u8(wire).length), 'admission_answer');
+    return consume(fn.admAnswer(this.encoded, this.encoded.length, u8(credential), u8(credential).length, u8(wire), u8(wire).length));
   }
 }
 // The commitment is the first length-prefixed field of a membership-commit blob.
@@ -603,13 +594,14 @@ function extractCommitment(membershipCommit) {
 // Holder step 3 (assemble): finalize the pseudonymous credential (holder-secret).
 function finalizeMembership(membershipCommit, blindIssuance) {
   return consume(fn.finalizeMembership(u8(membershipCommit), u8(membershipCommit).length,
-    u8(blindIssuance), u8(blindIssuance).length), 'finalize_membership');
+    u8(blindIssuance), u8(blindIssuance).length));
 }
-class CredentialGate {
-  constructor(policy) { this._h = fn.credGateNew(policy.encoded, policy.encoded.length); }
+class CredentialGate extends NativeObject {
+  static _free = (h) => fn.credGateFree(h);
+  constructor(policy) { super(fn.credGateNew(policy.encoded, policy.encoded.length), 'credential gate: malformed policy'); }
   /** A fresh admission challenge for epoch: keep nonce, send wire to the peer. */
   admissionChallenge(epoch) {
-    const b = consume(fn.admChallenge(epoch), 'admission_challenge');
+    const b = consume(fn.admChallenge(epoch));
     return { nonce: b.subarray(0, 32), wire: b.subarray(32) };
   }
   /** Whether presentation, answering the challenge whose nonce this gate issued, admits for epoch at now. */
@@ -625,7 +617,7 @@ class CredentialGate {
   // Option B: admit? Returns the 48-byte pseudonym on success, or null on reject.
   admitPseudonymous(epoch, scope, challenge, presentation, now) {
     const nym = consume(fn.credGateAdmitPseud(this._h, epoch, scope, u8(challenge), u8(challenge).length,
-      u8(presentation), u8(presentation).length, BigInt(now)), 'admit_pseudonymous');
+      u8(presentation), u8(presentation).length, BigInt(now)));
     return nym.length === 0 ? null : nym;
   }
   // section 6.2 targeted revocation of an exact pseudonym.
@@ -634,7 +626,6 @@ class CredentialGate {
   noteAdmission(epoch, scope, nym) {
     return fn.credGateNoteAdmission(this._h, epoch, scope, u8(nym), u8(nym).length) === 1;
   }
-  free() { fn.credGateFree(this._h); }
 }
 
 // Composable chains: a chain is a MIXTURE of pluggable components (engine,
@@ -653,16 +644,16 @@ const u64arr = (xs) => xs.length ? BigUint64Array.from(xs.map((x) => BigInt(x)))
 class Blueprint {
   constructor(consensus, stateModel, proposer = '', params = Buffer.alloc(0)) {
     this.consensus = consensus; this.stateModel = stateModel; this.proposer = proposer; this.params = u8(params);
-    this.encoded = consume(fn.bpEncode(consensus, stateModel, proposer, this.params, this.params.length), 'blueprint_encode');
+    this.encoded = consume(fn.bpEncode(consensus, stateModel, proposer, this.params, this.params.length));
   }
-  hash() { return consume(fn.bpHash(this.encoded, this.encoded.length), 'blueprint_hash'); }
+  hash() { return consume(fn.bpHash(this.encoded, this.encoded.length)); }
 }
 // Assembled node: the engine the mixture named, behind propose -> (seal|mine) -> submit.
-function hookEvents(setter, h, previous, cb) {
-  if (!cb) { setter(h, null, null); return null; }
-  const reg = koffi.register((_ctx, json, len) => { try { cb(Buffer.from(koffi.decode(json, 'uint8_t', Number(len))).toString('utf8')); } catch (_) {} }, koffi.pointer('AviaryEventFn'));
-  setter(h, reg, null);
-  return reg;
+function eventListener(cb) {
+  if (!cb) return null;
+  return (_ctx, json, len) => {
+    try { cb(Buffer.from(koffi.decode(json, 'uint8_t', Number(len))).toString('utf8')); } catch (e) { callbackFailed(e); }
+  };
 }
 /** Record operations. */
 const RecordOp = Object.freeze({ PUT: 0, TRANSFER: 1, DELETE: 2 });
@@ -678,40 +669,38 @@ function decodeRecord(b, withKey) {
 /** A signed, encoded record transaction from a 64 byte Ed25519 secret. */
 function signRecordTx({ chainId, nonce, key, op, value = Buffer.alloc(0), secret }) {
   const v = u8(value), s = u8(secret);
-  return consume(fn.recordTxSign(BigInt(chainId), BigInt(nonce), u8(key), op, v, v.length, s, s.length), 'record_tx_sign');
+  return consume(fn.recordTxSign(BigInt(chainId), BigInt(nonce), u8(key), op, v, v.length, s, s.length));
 }
 /** The 32 byte chain address of a public key. */
-function addressOf(publicKey) { return consume(fn.addressOf(u8(publicKey), u8(publicKey).length), 'address_of'); }
+function addressOf(publicKey) { return consume(fn.addressOf(u8(publicKey), u8(publicKey).length)); }
 /** The record a verified state proof commits to: { key, owner, version, value }. */
-function recordFromProof(proof) { return decodeRecord(consume(fn.recordFromProof(u8(proof), u8(proof).length), 'record_from_proof'), true); }
-class Chain {
-  constructor(h) { this._h = h; this._event = null; }
+function recordFromProof(proof) { return decodeRecord(consume(fn.recordFromProof(u8(proof), u8(proof).length)), true); }
+class Chain extends NativeObject {
+  static _free = (h) => fn.chainFree(h);
+  constructor(h) { super(h, 'chain refused'); }
   get height() { return Number(fn.chainHeight(this._h)); }
-  blueprint() { return consume(fn.chainBlueprint(this._h), 'chain_blueprint'); }
-  propose(timestamp) { return consume(fn.chainPropose(this._h, BigInt(timestamp)), 'chain_propose'); }
-  seal(block) { return consume(fn.chainSeal(this._h, u8(block), u8(block).length), 'chain_seal'); }
-  mine(block) { return consume(fn.chainMine(this._h, u8(block), u8(block).length), 'chain_mine'); }
+  blueprint() { return consume(fn.chainBlueprint(this._h)); }
+  propose(timestamp) { return consume(fn.chainPropose(this._h, BigInt(timestamp))); }
+  seal(block) { return consume(fn.chainSeal(this._h, u8(block), u8(block).length)); }
+  mine(block) { return consume(fn.chainMine(this._h, u8(block), u8(block).length)); }
   submit(block, justification = Buffer.alloc(0)) {
     return fn.chainSubmit(this._h, u8(block), u8(block).length, u8(justification), u8(justification).length) === 1;
   }
-  free() {
-    if (this._h) { if (this._event) { fn.chainSetEventHook(this._h, null, null); this._event = null; } fn.chainFree(this._h); this._h = null; }
-  }
   /** Buffered block events (block_finalized or block_rejected per submit) as a JSON array; empty while onEvent is set. */
-  drainEvents() { return consume(fn.chainDrainEvents(this._h), 'chain_drain_events').toString('utf8'); }
+  drainEvents() { return consume(fn.chainDrainEvents(this._h)).toString('utf8'); }
   /** cb(json) for every block event, synchronously from the submit that caused it; null removes the hook. */
-  onEvent(cb) { this._event = hookEvents(fn.chainSetEventHook, this._h, this._event, cb); }
+  onEvent(cb) { this._listen('event', fn.chainSetEventHook, 'AviaryEventFn', eventListener(cb)); }
   /** Prometheus text: chain height, blocks finalized and rejected, transactions applied. */
-  metrics() { return consume(fn.chainMetrics(this._h), 'chain_metrics').toString('utf8'); }
+  metrics() { return consume(fn.chainMetrics(this._h)).toString('utf8'); }
 
   // -- Subchains --
   /** Propose the next block on a PARENT chain, anchoring encoded anchors (ascending child id). Throws on an invalid anchor. */
   proposeAnchored(timestamp, anchors) {
     const blob = blobList(anchors);
-    return consume(fn.chainProposeAnchored(this._h, BigInt(timestamp), blob, blob.length), 'chain_propose_anchored');
+    return consume(fn.chainProposeAnchored(this._h, BigInt(timestamp), blob, blob.length));
   }
   /** BFT: this validator's precommit aggregated into a commit certificate (the justification for submit; what a parent anchors). */
-  certify(block) { return consume(fn.chainCertify(this._h, u8(block), u8(block).length), 'chain_certify'); }
+  certify(block) { return consume(fn.chainCertify(this._h, u8(block), u8(block).length)); }
   /** BFT: schedule a coordinated validator-set change ([{publicKey, power}]); the next proposal announces it. Throws if not BFT / malformed. */
   scheduleValidators(validators) {
     const pks = Buffer.concat(validators.map((v) => u8(v.publicKey)));
@@ -719,19 +708,19 @@ class Chain {
       throw new Error('chain: cannot schedule validators (not BFT, or malformed set)');
   }
   /** BFT: the validator set in force for the next block -> [{publicKey, power}]. */
-  validators() { return decodeValidatorSet(consume(fn.chainValidators(this._h), 'chain_validators')); }
+  validators() { return decodeValidatorSet(consume(fn.chainValidators(this._h))); }
   /** A parent's last anchored header for a child. */
-  childTip(childChainId) { return consume(fn.chainChildTip(this._h, BigInt(childChainId)), 'chain_child_tip'); }
+  childTip(childChainId) { return consume(fn.chainChildTip(this._h, BigInt(childChainId))); }
   /** A proof hop from this parent's current registry into a child. */
-  subchainHop(childChainId) { return consume(fn.chainSubchainHop(this._h, BigInt(childChainId)), 'chain_subchain_hop'); }
+  subchainHop(childChainId) { return consume(fn.chainSubchainHop(this._h, BigInt(childChainId))); }
   /** State-inclusion proof for a 32-byte address on this account-model chain. */
-  proveAccount(address) { return consume(fn.chainProveAccount(this._h, u8(address)), 'chain_prove_account'); }
+  proveAccount(address) { return consume(fn.chainProveAccount(this._h, u8(address))); }
   /** The chain id this chain runs. */
   get chainId() { return Number(fn.chainChainId(this._h)); }
   /** The committed 32 byte state root. */
-  stateRoot() { return consume(fn.chainStateRoot(this._h), 'chain_state_root'); }
+  stateRoot() { return consume(fn.chainStateRoot(this._h)); }
   /** Queues a signed, encoded transaction for the next proposal (validated against the chain and the earlier queued ones); returns the txid. */
-  addTx(tx) { return consume(fn.chainAddTx(this._h, u8(tx), u8(tx).length), 'chain_add_tx'); }
+  addTx(tx) { return consume(fn.chainAddTx(this._h, u8(tx), u8(tx).length)); }
   /** Transactions waiting for the next proposal. */
   get pendingCount() { return Number(fn.chainPendingCount(this._h)); }
   /** Signs a record write with a 64 byte Ed25519 secret (nonce from the chain) and queues it; returns the txid. */
@@ -745,19 +734,19 @@ class Chain {
   }
   /** The committed record at key: { owner, version, value }, or null. Record-model chains only. */
   record(key) {
-    try { return decodeRecord(consume(fn.chainRecord(this._h, u8(key)), 'chain_record'), false); }
+    try { return decodeRecord(consume(fn.chainRecord(this._h, u8(key))), false); }
     catch (e) { if (String(e.message).includes('no such record')) return null; throw e; }
   }
   /** The next nonce an author address must use on this record chain, counting queued writes. */
   recordNonce(address) { return Number(fn.chainRecordNonce(this._h, u8(address))); }
   /** A state inclusion proof for the record at key; verify with verifyStateProof(stateRoot(), proof). */
-  proveRecord(key) { return consume(fn.chainProveRecord(this._h, u8(key)), 'chain_prove_record'); }
+  proveRecord(key) { return consume(fn.chainProveRecord(this._h, u8(key))); }
 
   // -- Subchains version 2 --
   /** Dynamic parents: the next block carrying anchors (ascending child id) and signed operations, operations applied first. Throws with the reason on an invalid one. */
   proposeSubchain(timestamp, anchors = [], ops = []) {
     const a = anchors.length ? blobList(anchors) : null, o = ops.length ? blobList(ops) : null;
-    return consume(fn.chainProposeSubchain(this._h, BigInt(timestamp), a, a ? a.length : 0, o, o ? o.length : 0), 'chain_propose_subchain');
+    return consume(fn.chainProposeSubchain(this._h, BigInt(timestamp), a, a ? a.length : 0, o, o ? o.length : 0));
   }
   /** Dynamic parents: { records, open, authorityEpoch }, or null when this chain has no dynamic policy. */
   registryCounts() {
@@ -766,17 +755,17 @@ class Chain {
     return { records: records[0], open: open[0], authorityEpoch: epoch[0] };
   }
   /** Dynamic parents: the current record of a child. Throws when the child was never registered. */
-  childRecord(childChainId) { return decodeChildRecord(consume(fn.chainChildRecord(this._h, BigInt(childChainId)), 'chain_child_record')); }
+  childRecord(childChainId) { return decodeChildRecord(consume(fn.chainChildRecord(this._h, BigInt(childChainId)))); }
   /** Dynamic parents: a proof that a child's record is committed by the CURRENT subchain root. */
-  childProof(childChainId) { return consume(fn.chainChildProof(this._h, BigInt(childChainId)), 'chain_child_proof'); }
+  childProof(childChainId) { return consume(fn.chainChildProof(this._h, BigInt(childChainId))); }
   /** A proof hop into a child tagged with its kind in the first byte (HopFlat or HopRecord). */
-  subchainHopV2(childChainId) { return consume(fn.chainSubchainHopV2(this._h, BigInt(childChainId)), 'chain_subchain_hop_v2'); }
+  subchainHopV2(childChainId) { return consume(fn.chainSubchainHopV2(this._h, BigInt(childChainId))); }
 
   // -- Persistence --
   /** The current tip header (the genesis header before any block). */
-  tip() { return consume(fn.chainTip(this._h), 'chain_tip'); }
+  tip() { return consume(fn.chainTip(this._h)); }
   /** One blob to resume from: ledger, tip receipts, consensus state and the archive when enabled. No secret key; queued transactions are not included. */
-  snapshot() { return consume(fn.chainSnapshot(this._h), 'chain_snapshot'); }
+  snapshot() { return consume(fn.chainSnapshot(this._h)); }
   /** BFT chains: keep every block committed from now on, with its certificate, in the handle and its snapshots. */
   enableArchive() { if (fn.chainArchiveEnable(this._h) !== 1) throw new Error('chain: the archive needs a BFT engine'); }
   /** The archived height range { first, last }, or null while it is empty. */
@@ -785,8 +774,8 @@ class Chain {
     if (fn.chainArchiveRange(this._h, first, last) !== 1) return null;
     return { first: Number(first[0]), last: Number(last[0]) };
   }
-  archivedBlock(height) { return consume(fn.chainArchivedBlock(this._h, BigInt(height)), 'chain_archived_block'); }
-  archivedCertificate(height) { return consume(fn.chainArchivedCert(this._h, BigInt(height)), 'chain_archived_certificate'); }
+  archivedBlock(height) { return consume(fn.chainArchivedBlock(this._h, BigInt(height))); }
+  archivedCertificate(height) { return consume(fn.chainArchivedCert(this._h, BigInt(height))); }
   /** Drops archived blocks below height; returns how many. */
   pruneArchive(height) { return Number(fn.chainArchivePrune(this._h, BigInt(height))); }
 }
@@ -807,15 +796,15 @@ const SkipRefused = 0, SkipAccepted = 1, SkipInsufficientOverlap = 2;
  *  OVERLAP (skipping) rule - acceptSkipping({header, certificate, validators}) jumps to a far header
  *  when its own set certifies it and the signers hold more than the trust level (default 1/3) of the
  *  set the client already trusts; syncTo bisects when the overlap is too thin. */
-class LightClient {
+class LightClient extends NativeObject {
+  static _free = (h) => fn.lcFree(h);
   constructor(chainId, validators, trustedHeader) {
     const vs = encodeValidatorSet(validators);
-    this._h = fn.lcNew(BigInt(chainId), vs, vs.length, u8(trustedHeader), u8(trustedHeader).length);
-    if (!this._h) throw new Error('light client: malformed validator set or header');
+    super(fn.lcNew(BigInt(chainId), vs, vs.length, u8(trustedHeader), u8(trustedHeader).length), 'light client: malformed validator set or header');
   }
   get height() { return Number(fn.lcHeight(this._h)); }
-  tip() { return consume(fn.lcTip(this._h), 'light_client_tip'); }
-  validators() { return decodeValidatorSet(consume(fn.lcValidators(this._h), 'light_client_validators')); }
+  tip() { return consume(fn.lcTip(this._h)); }
+  validators() { return decodeValidatorSet(consume(fn.lcValidators(this._h))); }
   setTrustLevel(numerator, denominator) { fn.lcSetTrust(this._h, numerator, denominator); }
   setMaxSkip(blocks) { fn.lcSetMaxSkip(this._h, BigInt(blocks)); }
   accept(header, certificate) { return fn.lcAccept(this._h, u8(header), u8(header).length, u8(certificate), u8(certificate).length) === 1; }
@@ -840,7 +829,6 @@ class LightClient {
       stack.push([m, mid]);
     }
   }
-  free() { if (this._h) { fn.lcFree(this._h); this._h = null; } }
 }
 
 // -- Chain tree: declare a FAMILY of chains (root, subchains, custom mixtures) and drive it --
@@ -856,50 +844,52 @@ function encodeTreeNode(node) {
   return consume(fn.treeNodeEncode(BigInt(node.chainId), bpEnc, bpEnc.length, node.assuranceLevel || 1,
     addrs, u64arr(accounts.map((a) => a.balance)), accounts.length,
     pks, validators.length ? secrets : null, u64arr(validators.map((v) => v.power)), validators.length,
-    node.maxAnchorsPerBlock || 0, node.maxHeadersPerAnchor || 0, kids, kids.length), 'chain_tree_node_encode');
+    node.maxAnchorsPerBlock || 0, node.maxHeadersPerAnchor || 0, kids, kids.length));
 }
 /** Why a spec is structurally invalid ('' = valid). */
-function chainTreeSpecError(spec) { return consume(fn.treeSpecError(u8(spec), u8(spec).length), 'chain_tree_spec_error').toString(); }
-const treeKeep = [];
+function chainTreeSpecError(spec) { return consume(fn.treeSpecError(u8(spec), u8(spec).length)).toString(); }
 /** A built family of chains driven in-process: produce() anchors children upward automatically;
  *  proveAccount() proves any descendant from the root header. Hooks: onFinalized(fn), txSource(fn). */
-class ChainTree {
+class ChainTree extends NativeObject {
+  static _free = (h) => fn.treeFree(h);
   constructor(rootNode) {
     const spec = encodeTreeNode(rootNode);
     const err = chainTreeSpecError(spec);
     if (err) throw new Error('chain tree: ' + err);
-    this._h = fn.treeBuild(spec, spec.length);
-    if (!this._h) throw new Error('chain tree: build rejected (unknown mixture or posture-forbidden engine)');
+    super(fn.treeBuild(spec, spec.length), 'chain tree: build rejected (unknown mixture or posture-forbidden engine)');
   }
-  chainIds() { const b = consume(fn.treeChainIds(this._h), 'chain_tree_chain_ids'); const n = b.readUInt32BE(0); const out = []; for (let i = 0; i < n; i++) out.push(Number(b.readBigUInt64BE(4 + 8 * i))); return out; }
+  chainIds() { const b = consume(fn.treeChainIds(this._h)); const n = b.readUInt32BE(0); const out = []; for (let i = 0; i < n; i++) out.push(Number(b.readBigUInt64BE(4 + 8 * i))); return out; }
   height(chainId) { return Number(fn.treeHeight(this._h, BigInt(chainId))); }
-  genesis(chainId) { return consume(fn.treeGenesis(this._h, BigInt(chainId)), 'chain_tree_genesis'); }
-  tip(chainId) { return consume(fn.treeTip(this._h, BigInt(chainId)), 'chain_tree_tip'); }
+  genesis(chainId) { return consume(fn.treeGenesis(this._h, BigInt(chainId))); }
+  tip(chainId) { return consume(fn.treeTip(this._h, BigInt(chainId))); }
   pendingAnchors(chainId) { return fn.treePending(this._h, BigInt(chainId)); }
-  produce(chainId, timestamp) { return consume(fn.treeProduce(this._h, BigInt(chainId), BigInt(timestamp)), 'chain_tree_produce'); }
-  proveAccount(chainId, address) { return consume(fn.treeProve(this._h, BigInt(chainId), u8(address)), 'chain_tree_prove_account'); }
+  produce(chainId, timestamp) { return consume(fn.treeProduce(this._h, BigInt(chainId), BigInt(timestamp))); }
+  proveAccount(chainId, address) { return consume(fn.treeProve(this._h, BigInt(chainId), u8(address))); }
   verify(proof) { return fn.treeVerify(this._h, u8(proof), u8(proof).length) === 1; }
   /** fn(chainId, block: Buffer) for every finalized block. */
   onFinalized(cb) {
-    const reg = koffi.register((_ctx, chainId, block, len) => { try { cb(Number(chainId), Buffer.from(koffi.decode(block, 'uint8_t', Number(len)))); } catch (_) {} }, koffi.pointer('AviaryFinalizedFn'));
-    treeKeep.push(reg); fn.treeSetFinalized(this._h, reg, null);
+    this._listen('finalized', fn.treeSetFinalized, 'AviaryFinalizedFn', cb && ((_ctx, chainId, block, len) => {
+      try { cb(Number(chainId), Buffer.from(koffi.decode(block, 'uint8_t', Number(len)))); } catch (e) { callbackFailed(e); }
+    }));
   }
   /** fn(chainId, timestamp) -> [encodedTx] to include when that chain produces. */
   txSource(cb) {
-    const reg = koffi.register((_ctx, chainId, ts, out, cap, outLen) => {
-      try { const blob = blobList(cb(Number(chainId), Number(ts)) || []); if (blob.length > cap) return 0; koffi.encode(out, 'uint8_t', blob, blob.length); koffi.encode(outLen, 'size_t', blob.length); return 1; } catch (_) { return 0; }
-    }, koffi.pointer('AviaryTxSourceFn'));
-    treeKeep.push(reg); fn.treeSetTxSource(this._h, reg, null);
+    this._listen('txSource', fn.treeSetTxSource, 'AviaryTxSourceFn', cb && ((_ctx, chainId, ts, out, cap, outLen) => {
+      try {
+        const blob = blobList(cb(Number(chainId), Number(ts)) || []);
+        if (blob.length > cap) return 0;
+        koffi.encode(out, 'uint8_t', blob, blob.length);
+        koffi.encode(outLen, 'size_t', blob.length);
+        return 1;
+      } catch (e) { callbackFailed(e); return 0; }
+    }));
   }
   /** The whole family as one blob: every node's chain snapshot. No secret key. */
-  snapshot() { return consume(fn.treeSnapshot(this._h), 'chain_tree_snapshot'); }
-  free() { if (this._h) { fn.treeFree(this._h); this._h = null; } }
+  snapshot() { return consume(fn.treeSnapshot(this._h)); }
   /** Rebuild a family from the SAME root node it was built from and a snapshot(). Hooks are not restored. */
   static restore(rootNode, snapshot) {
     const spec = encodeTreeNode(rootNode), s = u8(snapshot);
-    const h = fn.treeRestore(spec, spec.length, s, s.length);
-    if (!h) throw new Error('chain tree: restore refused (another family, or a malformed snapshot)');
-    const t = Object.create(ChainTree.prototype); t._h = h; return t;
+    return ChainTree._adopt(fn.treeRestore(spec, spec.length, s, s.length), 'chain tree: restore refused (another family, or a malformed snapshot)');
   }
 }
 
@@ -920,27 +910,27 @@ function blobList(items) {
 // (docs/design/SUBCHAINS.md). Register a child at the parent's genesis by its
 // genesis HEADER + fixed validator set; anchor its certified headers; prove a
 // state entry on a descendant from the parent's header. v1 anchors BFT children.
-const genesisHeader = (genesis) => consume(fn.genesisHeader(u8(genesis), u8(genesis).length), 'genesis_header');
+const genesisHeader = (genesis) => consume(fn.genesisHeader(u8(genesis), u8(genesis).length));
 function encodeChildRegistration({ chainId, genesisHeader: hdr, validators, maxDepth = 0 }) {
   const pks = Buffer.concat(validators.map((v) => u8(v.publicKey)));
-  return consume(fn.childRegEncode(BigInt(chainId), u8(hdr), u8(hdr).length, pks, u64arr(validators.map((v) => v.power)), validators.length, maxDepth), 'child_registration_encode');
+  return consume(fn.childRegEncode(BigInt(chainId), u8(hdr), u8(hdr).length, pks, u64arr(validators.map((v) => v.power)), validators.length, maxDepth));
 }
 function encodeSubchainPolicy({ maxChildren, maxDepth = 1, maxAnchorsPerBlock = 0, maxHeadersPerAnchor = 0, children = [] }) {
   const blob = blobList(children.map((c) => Buffer.isBuffer(c) ? c : encodeChildRegistration(c)));
-  return consume(fn.subchainPolicyEncode(maxChildren, maxDepth, maxAnchorsPerBlock, maxHeadersPerAnchor, blob, blob.length), 'subchain_policy_encode');
+  return consume(fn.subchainPolicyEncode(maxChildren, maxDepth, maxAnchorsPerBlock, maxHeadersPerAnchor, blob, blob.length));
 }
-const commitSubchainPolicy = (genesis, policy) => consume(fn.genesisCommitSubchains(u8(genesis), u8(genesis).length, u8(policy), u8(policy).length), 'genesis_commit_subchain_policy');
-const commitParentBinding = (genesis, parentChainId, parentGenesisHash) => consume(fn.genesisCommitBinding(u8(genesis), u8(genesis).length, BigInt(parentChainId), u8(parentGenesisHash)), 'genesis_commit_parent_binding');
-const blockHeader = (block) => consume(fn.blockHeader(u8(block), u8(block).length), 'block_header');
-const headerSubchainRoot = (header) => consume(fn.headerSubchainRoot(u8(header), u8(header).length), 'header_subchain_root');
-const certifiedHeader = (header, certificate) => consume(fn.certifiedHeaderEncode(u8(header), u8(header).length, u8(certificate), u8(certificate).length), 'certified_header_encode');
+const commitSubchainPolicy = (genesis, policy) => consume(fn.genesisCommitSubchains(u8(genesis), u8(genesis).length, u8(policy), u8(policy).length));
+const commitParentBinding = (genesis, parentChainId, parentGenesisHash) => consume(fn.genesisCommitBinding(u8(genesis), u8(genesis).length, BigInt(parentChainId), u8(parentGenesisHash)));
+const blockHeader = (block) => consume(fn.blockHeader(u8(block), u8(block).length));
+const headerSubchainRoot = (header) => consume(fn.headerSubchainRoot(u8(header), u8(header).length));
+const certifiedHeader = (header, certificate) => consume(fn.certifiedHeaderEncode(u8(header), u8(header).length, u8(certificate), u8(certificate).length));
 function encodeAnchor(childChainId, certifiedHeaders) {
   const blob = blobList(certifiedHeaders);
-  return consume(fn.anchorEncode(BigInt(childChainId), blob, blob.length), 'anchor_encode');
+  return consume(fn.anchorEncode(BigInt(childChainId), blob, blob.length));
 }
 function encodeSubchainProof(hops, stateProof) {
   const blob = blobList(hops);
-  return consume(fn.subchainProofEncode(blob, blob.length, u8(stateProof), u8(stateProof).length), 'subchain_proof_encode');
+  return consume(fn.subchainProofEncode(blob, blob.length, u8(stateProof), u8(stateProof).length));
 }
 const verifySubchainProof = (parentSubchainRoot, proof) => u8(parentSubchainRoot).length === 32 && fn.subchainProofVerify(u8(parentSubchainRoot), u8(proof), u8(proof).length) === 1;
 
@@ -957,38 +947,38 @@ const HopFlat = 1, HopRecord = 2;
 const CHILD_RECORD_SIZE = 230;
 const hash32 = (b, m) => { if (u8(b).length !== 32) throw new Error(m + ' must be 32 bytes'); return u8(b); };
 /** Encode one registrar { sigAlgo, publicKey }. */
-const encodeRegistrar = ({ sigAlgo, publicKey }) => consume(fn.registrarEncode(sigAlgo, u8(publicKey), u8(publicKey).length), 'registrar_encode');
+const encodeRegistrar = ({ sigAlgo, publicKey }) => consume(fn.registrarEncode(sigAlgo, u8(publicKey), u8(publicKey).length));
 const registrarList = (rs) => rs.length ? blobList(rs.map((r) => Buffer.isBuffer(r) ? r : encodeRegistrar(r))) : null;
 /** Encode a dynamic policy; commit it with commitSubchainPolicy. maxChildren bounds OPEN children; 0 is unlimited for every bound. */
 function encodeDynamicSubchainPolicy({ maxDepth = 1, maxChildren = 0, maxAnchorsPerBlock = 0, maxHeadersPerAnchor = 0, maxOpsPerBlock = 0, threshold = 0, registrars = [], children = [] }) {
   const r = registrarList(registrars);
   const c = children.length ? blobList(children.map((x) => Buffer.isBuffer(x) ? x : encodeChildRegistration(x))) : null;
   return consume(fn.dynPolicyEncode(maxDepth, maxChildren, maxAnchorsPerBlock, maxHeadersPerAnchor, maxOpsPerBlock, threshold,
-    r, r ? r.length : 0, c, c ? c.length : 0), 'dynamic_subchain_policy_encode');
+    r, r ? r.length : 0, c, c ? c.length : 0));
 }
 /** The canonical 32 byte hash of an encoded header of any version. */
-const encodedHeaderHash = (header) => consume(fn.encodedHeaderHash(u8(header), u8(header).length), 'encoded_header_hash');
+const encodedHeaderHash = (header) => consume(fn.encodedHeaderHash(u8(header), u8(header).length));
 /** An UNSIGNED operation registering a child (an encoded child registration); validUntil 0 = no expiry. */
 const opRegister = (authorityEpoch, validUntil, registration) =>
-  consume(fn.opRegister(authorityEpoch, BigInt(validUntil), u8(registration), u8(registration).length), 'subchain_op_register');
+  consume(fn.opRegister(authorityEpoch, BigInt(validUntil), u8(registration), u8(registration).length));
 /** An UNSIGNED operation closing a child at its recorded tip (height and 32 byte header hash). */
 const opClose = (authorityEpoch, validUntil, chainId, finalHeight, finalTipHash) =>
-  consume(fn.opClose(authorityEpoch, BigInt(validUntil), BigInt(chainId), BigInt(finalHeight), hash32(finalTipHash, 'operation: final tip hash')), 'subchain_op_close');
+  consume(fn.opClose(authorityEpoch, BigInt(validUntil), BigInt(chainId), BigInt(finalHeight), hash32(finalTipHash, 'operation: final tip hash')));
 /** An UNSIGNED operation replacing the registrar set; applying it increments the authority epoch. */
 function opSetRegistrars(authorityEpoch, validUntil, threshold, registrars) {
   const r = registrarList(registrars);
-  return consume(fn.opSetRegistrars(authorityEpoch, BigInt(validUntil), threshold, r, r ? r.length : 0), 'subchain_op_set_registrars');
+  return consume(fn.opSetRegistrars(authorityEpoch, BigInt(validUntil), threshold, r, r ? r.length : 0));
 }
 /** The 32 byte digest registrars sign for op on the parent (chain id, 32 byte genesis hash). */
 const opDigest = (op, parentChainId, parentGenesisHash) =>
-  consume(fn.opDigest(u8(op), u8(op).length, BigInt(parentChainId), hash32(parentGenesisHash, 'operation: parent genesis hash')), 'subchain_op_digest');
+  consume(fn.opDigest(u8(op), u8(op).length, BigInt(parentChainId), hash32(parentGenesisHash, 'operation: parent genesis hash')));
 /** Sign op as registrar index with secret under sigAlgo; returns the op with that approval added. */
 const signOp = (op, parentChainId, parentGenesisHash, registrarIndex, sigAlgo, secret) =>
   consume(fn.opSign(u8(op), u8(op).length, BigInt(parentChainId), hash32(parentGenesisHash, 'operation: parent genesis hash'),
-    registrarIndex, sigAlgo, u8(secret), u8(secret).length), 'subchain_op_sign');
+    registrarIndex, sigAlgo, u8(secret), u8(secret).length));
 /** Add an approval whose signature over opDigest was made elsewhere. */
 const addOpApproval = (op, registrarIndex, signature) =>
-  consume(fn.opAddApproval(u8(op), u8(op).length, registrarIndex, u8(signature), u8(signature).length), 'subchain_op_add_approval');
+  consume(fn.opAddApproval(u8(op), u8(op).length, registrarIndex, u8(signature), u8(signature).length));
 /** Parse the fixed 230 byte child record. */
 function decodeChildRecord(b) {
   b = u8(b);
@@ -1003,23 +993,23 @@ function decodeChildRecord(b) {
 }
 /** Verify a child proof against a trusted 32 byte version 4 subchain root; returns the proven record. Throws on failure. */
 const verifyChildProof = (subchainRoot, proof) =>
-  decodeChildRecord(consume(fn.childProofVerify(hash32(subchainRoot, 'child proof: subchain root'), u8(proof), u8(proof).length), 'child_proof_verify'));
+  decodeChildRecord(consume(fn.childProofVerify(hash32(subchainRoot, 'child proof: subchain root'), u8(proof), u8(proof).length)));
 /** The next anchor parent can take for child (from the child's archive), at most limit headers (0 = the policy bound); null when nothing is pending. */
 function pendingAnchor(parent, child, limit = 0) {
-  const b = consume(fn.chainPendingAnchor(parent._h, child._h, limit), 'chain_pending_anchor');
+  const b = consume(fn.chainPendingAnchor(parent._h, child._h, limit));
   return b.length ? b : null;
 }
 /** A cross-chain proof through any mixture of parents: tagged hops (top parent first) and the last chain's state proof. */
 function encodeSubchainProofV2(hops, stateProof) {
   const h = hops.length ? blobList(hops) : null;
-  return consume(fn.subchainProofV2Encode(h, h ? h.length : 0, u8(stateProof), u8(stateProof).length), 'subchain_proof_v2_encode');
+  return consume(fn.subchainProofV2Encode(h, h ? h.length : 0, u8(stateProof), u8(stateProof).length));
 }
 const verifySubchainProofV2 = (parentSubchainRoot, proof) => u8(parentSubchainRoot).length === 32 && fn.subchainProofV2Verify(u8(parentSubchainRoot), u8(proof), u8(proof).length) === 1;
 
 // -- Chain persistence ---------------------------------------------------------
 /** Why restoreChain would refuse snapshot under genesis; '' = it would be accepted. */
 const chainSnapshotError = (genesis, snapshot) =>
-  consume(fn.chainSnapshotError(u8(genesis), u8(genesis).length, u8(snapshot), u8(snapshot).length), 'chain_snapshot_error').toString('utf8');
+  consume(fn.chainSnapshotError(u8(genesis), u8(genesis).length, u8(snapshot), u8(snapshot).length)).toString('utf8');
 /** Rebuild a chain from its genesis and Chain#snapshot() as validator me; it continues byte for byte. Throws with the reason on a refused snapshot. */
 function restoreChain(genesis, me, blsPublic, blsSecret, snapshot) {
   const g = u8(genesis), s = u8(snapshot);
@@ -1034,7 +1024,7 @@ function buildGenesis({ chainId, timestamp = 1, assuranceLevel = 1, stateModel =
   const pks = Buffer.concat(validators.map((v) => u8(v.publicKey)));
   return consume(fn.genesisBuild(BigInt(chainId), BigInt(timestamp), assuranceLevel, stateModel,
     addrs, u64arr(accounts.map((a) => a.balance)), accounts.length,
-    pks, u64arr(validators.map((v) => v.power)), validators.length), 'genesis_build');
+    pks, u64arr(validators.map((v) => v.power)), validators.length));
 }
 // -- Foreign components: engines / proposers implemented in JavaScript ---------
 // The consensus pipeline stays native (propose/apply go through the Ledger); JS
@@ -1055,12 +1045,12 @@ function registerEngine(id, engine, grindProof = false) {
       koffi.encode(out, 'uint8_t', j, j.length);
       koffi.encode(outLen, 'size_t', j.length);
       return 1;
-    } catch (e) { if (process.env.AVIARY_FOREIGN_DEBUG) console.error('justify callback threw:', e); return 0; }
+    } catch (e) { callbackFailed(e); return 0; }
   }, koffi.pointer('AviaryJustifyFn'));
   const verify = koffi.register((_ctx, block, len, just, jlen) => {
     try {
       return engine.verify(Buffer.from(koffi.decode(block, 'uint8_t', len)), Buffer.from(koffi.decode(just, 'uint8_t', jlen))) ? 1 : 0;
-    } catch (e) { if (process.env.AVIARY_FOREIGN_DEBUG) console.error('verify callback threw:', e); return 0; }
+    } catch (e) { callbackFailed(e); return 0; }
   }, koffi.pointer('AviaryVerifyFn'));
   foreignKeep.push(justify, verify);
   return fn.regAddEngine(id, justify, verify, null, grindProof ? 1 : 0) === 1;
@@ -1068,7 +1058,7 @@ function registerEngine(id, engine, grindProof = false) {
 // policy(height: bigint, validators: number) => number  (proposer index)
 function registerProposer(id, policy) {
   const cb = koffi.register((_ctx, height, n) => {
-    try { return policy(height, n) >>> 0; } catch (_) { return 0; }
+    try { return policy(height, n) >>> 0; } catch (e) { callbackFailed(e); return 0; }
   }, koffi.pointer('AviaryProposerFn'));
   foreignKeep.push(cb);
   return fn.regAddProposer(id, cb, null) === 1;
@@ -1082,7 +1072,7 @@ function assembleChain(genesis, me, blsPublic, blsSecret) {
 
 // Parse a share card's identity blob [id u16 BE][group_pk 32][public 32].
 function shareInfo(card) {
-  const b = consume(fn.thShareInfo(u8(card), u8(card).length), 'threshold_share_info');
+  const b = consume(fn.thShareInfo(u8(card), u8(card).length));
   return { index: (b[0] << 8) | b[1], groupPublicKey: b.subarray(2, 34), publicShare: b.subarray(34, 66) };
 }
 
@@ -1101,73 +1091,70 @@ function decodeOutbound(b) {
   for (let i = 0; i < tc; i++) { timeouts.push({ step: b[off], round: b.readUInt32BE(off + 1) }); off += 5; }
   return { relays, timeouts };
 }
-class NetNode {
+class NetNode extends NativeObject {
+  static _free = (h) => fn.netFree(h);
   /** { genesis, me, blsKey?: {public, secret}, timestamp?: 1, peers?: [] }; me = NET_OBSERVER follows without voting. */
   constructor({ genesis, me, blsKey = null, timestamp = 1, peers = [] }) {
     const g = u8(genesis), pk = blsKey ? u8(blsKey.public) : Buffer.alloc(0), sk = blsKey ? u8(blsKey.secret) : Buffer.alloc(0);
-    this._h = fn.netNew(g, g.length, me, pk, pk.length, sk, sk.length, BigInt(timestamp));
-    if (!this._h) throw new Error('net node: malformed genesis or key');
+    super(fn.netNew(g, g.length, me, pk, pk.length, sk, sk.length, BigInt(timestamp)), 'net node: malformed genesis or key');
     for (const p of peers) this.addPeer(p);
   }
   addPeer(peer) { fn.netAddPeer(this._h, peer); }
   /** Encoded transactions this node proposes at the current height; cleared by advance(). */
   setTransactions(encodedTxs) { const blob = blobList(encodedTxs); if (fn.netSetTxs(this._h, blob, blob.length) !== 1) throw new Error('net node: malformed transaction'); }
-  start() { return decodeOutbound(consume(fn.netStart(this._h), 'net_node_start')); }
-  onGossip(from, payload) { return decodeOutbound(consume(fn.netOnGossip(this._h, from, u8(payload), u8(payload).length), 'net_node_on_gossip')); }
-  onTimeout({ step, round }) { return decodeOutbound(consume(fn.netOnTimeout(this._h, step, round), 'net_node_on_timeout')); }
-  advance() { return decodeOutbound(consume(fn.netAdvance(this._h), 'net_node_advance')); }
+  start() { return decodeOutbound(consume(fn.netStart(this._h))); }
+  onGossip(from, payload) { return decodeOutbound(consume(fn.netOnGossip(this._h, from, u8(payload), u8(payload).length))); }
+  onTimeout({ step, round }) { return decodeOutbound(consume(fn.netOnTimeout(this._h, step, round))); }
+  advance() { return decodeOutbound(consume(fn.netAdvance(this._h))); }
   get committed() { return fn.netCommitted(this._h) === 1; }
   get height() { return Number(fn.netHeight(this._h)); }
   peerBanned(peer) { return fn.netPeerBanned(this._h, peer) === 1; }
-  replayLog() { return splitBlobList(consume(fn.netReplayLog(this._h), 'net_node_replay_log')); }
-  tip() { return consume(fn.netTip(this._h), 'net_node_tip'); }
-  stateRoot() { return consume(fn.netStateRoot(this._h), 'net_node_state_root'); }
+  replayLog() { return splitBlobList(consume(fn.netReplayLog(this._h))); }
+  tip() { return consume(fn.netTip(this._h)); }
+  stateRoot() { return consume(fn.netStateRoot(this._h)); }
   balance(address) { return Number(fn.netBalance(this._h, u8(address))); }
-  proveAccount(address) { return consume(fn.netProve(this._h, u8(address)), 'net_node_prove_account'); }
+  proveAccount(address) { return consume(fn.netProve(this._h, u8(address))); }
   /** Record model networks: the committed record at key, or null. */
   record(key) {
-    try { return decodeRecord(consume(fn.netRecord(this._h, u8(key)), 'net_node_record'), false); }
+    try { return decodeRecord(consume(fn.netRecord(this._h, u8(key))), false); }
     catch (e) { if (String(e.message).includes('no such record')) return null; throw e; }
   }
   /** Record model networks: the next nonce an author address must use. */
   recordNonce(address) { return Number(fn.netRecordNonce(this._h, u8(address))); }
   /** Record model networks: a state inclusion proof for the record at key. */
-  proveRecord(key) { return consume(fn.netProveRecord(this._h, u8(key)), 'net_node_prove_record'); }
+  proveRecord(key) { return consume(fn.netProveRecord(this._h, u8(key))); }
   /** Buffered events (a block_finalized per committed height) as a JSON array; empty while onEvent is set. */
-  drainEvents() { return consume(fn.netDrainEvents(this._h), 'net_node_drain_events').toString('utf8'); }
+  drainEvents() { return consume(fn.netDrainEvents(this._h)).toString('utf8'); }
   /** cb(json) for every event, synchronously from the input that caused it; null removes the hook. */
-  onEvent(cb) { this._event = hookEvents(fn.netSetEventHook, this._h, this._event, cb); }
+  onEvent(cb) { this._listen('event', fn.netSetEventHook, 'AviaryEventFn', eventListener(cb)); }
   /** Prometheus text: chain height, blocks finalized, gossip received, relayed and dropped, timeouts fired, peers banned. */
-  metrics() { return consume(fn.netMetrics(this._h), 'net_node_metrics').toString('utf8'); }
-  free() {
-    if (this._h) { if (this._event) { fn.netSetEventHook(this._h, null, null); this._event = null; } fn.netFree(this._h); this._h = null; }
-  }
+  metrics() { return consume(fn.netMetrics(this._h)).toString('utf8'); }
 }
 /** A fresh long term identity: { kem: {public, secret}, sig: {public, secret} }. */
 /** A record write signed by a hybrid Ed25519 + ML-DSA-65 account (version 2 envelope). */
 function signRecordTxHybrid({ chainId, nonce, key, op, value = Buffer.alloc(0), publicKey, secret }) {
   const v = u8(value), pk = u8(publicKey), sk = u8(secret);
-  return consume(fn.recordTxSignHybrid(BigInt(chainId), BigInt(nonce), u8(key), op, v, v.length, pk, pk.length, sk, sk.length), 'record_tx_sign_hybrid');
+  return consume(fn.recordTxSignHybrid(BigInt(chainId), BigInt(nonce), u8(key), op, v, v.length, pk, pk.length, sk, sk.length));
 }
 
 /** A peer record for validator id at host:port, signed with identity's hybrid signature key. */
 function signPeerRecord({ id, host, port, identity, prekey = Buffer.alloc(0) }) {
   const kem = u8(identity.kem.public), sp = u8(identity.sig.public), ss = u8(identity.sig.secret), pre = u8(prekey);
-  return consume(fn.peerRecordSign(id, host, port, kem, kem.length, sp, sp.length, pre, pre.length, ss, ss.length), 'peer_record_sign');
+  return consume(fn.peerRecordSign(id, host, port, kem, kem.length, sp, sp.length, pre, pre.length, ss, ss.length));
 }
 const verifyPeerRecord = (record) => fn.peerRecordVerify(u8(record), u8(record).length) === 1;
 /** The fields of an encoded peer record. */
 function readPeerRecord(record) {
-  const f = splitBlobList(consume(fn.peerRecordFields(u8(record), u8(record).length), 'peer_record_fields'));
+  const f = splitBlobList(consume(fn.peerRecordFields(u8(record), u8(record).length)));
   return { id: f[0].readUInt32BE(0), host: f[1].toString('utf8'), port: f[2].readUInt16BE(0), kemPublic: f[3], sigPublic: f[4], prekey: f[5], signature: f[6] };
 }
 
 /** The peer records a node knows. add() is the trusted local path; merge() verifies every record and never overwrites a known id. */
-class AddressBook {
+class AddressBook extends NativeObject {
+  static _free = (h) => fn.bookFree(h);
   /** An empty book, or one decoded from encoded (verified only when merged). */
   constructor(encoded = null) {
-    this._h = encoded ? fn.bookDecode(u8(encoded), u8(encoded).length) : fn.bookNew();
-    if (!this._h) throw new Error('address book: malformed encoding');
+    super(encoded ? fn.bookDecode(u8(encoded), u8(encoded).length) : fn.bookNew(), 'address book: malformed encoding');
   }
   add(record) { if (fn.bookAdd(this._h, u8(record), u8(record).length) !== 0) throw new Error('address book: malformed record'); }
   /** Learns the verified records of an encoded book that are not yet known; returns how many were added. */
@@ -1176,24 +1163,24 @@ class AddressBook {
     if (n < 0) throw new Error('address book: malformed book');
     return n;
   }
-  record(id) { return this.contains(id) ? consume(fn.bookGet(this._h, id), 'address_book_get') : null; }
+  record(id) { return this.contains(id) ? consume(fn.bookGet(this._h, id)) : null; }
   contains(id) { return fn.bookContains(this._h, id) === 1; }
   get size() { return Number(fn.bookSize(this._h)); }
-  records() { return splitBlobList(consume(fn.bookRecords(this._h), 'address_book_records')); }
-  encode() { return consume(fn.bookEncode(this._h), 'address_book_encode'); }
-  free() { if (this._h) { fn.bookFree(this._h); this._h = null; } }
+  records() { return splitBlobList(consume(fn.bookRecords(this._h))); }
+  encode() { return consume(fn.bookEncode(this._h)); }
 }
 
 /** A fresh Noise identity: { noiseStatic: {public, secret}, sig: {public, secret} }. */
 function generateNoiseIdentity() {
-  const p = splitBlobList(consume(fn.noiseIdentity(), 'noise_identity_generate'));
+  const p = splitBlobList(consume(fn.noiseIdentity()));
   return { noiseStatic: { public: p[0], secret: p[1] }, sig: { public: p[2], secret: p[3] } };
 }
 const noiseBlob = (me) => blobList([me.noiseStatic.public, me.noiseStatic.secret, me.sig.public, me.sig.secret]);
 
 /** A Noise XX link with a post quantum identity proof; confidentiality is X25519. Pin peerIdentity. */
-class NoiseSession {
-  constructor(h) { if (!h) throw new Error('noise: session refused'); this._h = h; }
+class NoiseSession extends NativeObject {
+  static _free = (h) => fn.noiseFree(h);
+  constructor(h) { super(h, 'noise: session refused'); }
   static initiate(me, prologue = Buffer.alloc(0)) {
     const id = noiseBlob(me), p = u8(prologue);
     return new NoiseSession(fn.noiseInitiate(id, id.length, p, p.length));
@@ -1202,18 +1189,17 @@ class NoiseSession {
     const id = noiseBlob(me), p = u8(prologue);
     return new NoiseSession(fn.noiseAccept(id, id.length, u8(msg0), u8(msg0).length, p, p.length));
   }
-  get handshakeMessage() { return consume(fn.noiseMessage(this._h), 'noise_handshake_message'); }
-  completeInitiator(msg1) { return consume(fn.noiseCompleteInit(this._h, u8(msg1), u8(msg1).length), 'noise_complete_initiator'); }
+  get handshakeMessage() { return consume(fn.noiseMessage(this._h)); }
+  completeInitiator(msg1) { return consume(fn.noiseCompleteInit(this._h, u8(msg1), u8(msg1).length)); }
   completeResponder(msg2) { if (fn.noiseCompleteResp(this._h, u8(msg2), u8(msg2).length) !== 0) throw new Error('noise: handshake refused'); }
-  identityProof() { return consume(fn.noiseProof(this._h), 'noise_identity_proof'); }
+  identityProof() { return consume(fn.noiseProof(this._h)); }
   verifyIdentityProof(proof) { if (fn.noiseVerifyProof(this._h, u8(proof), u8(proof).length) !== 0) throw new Error('noise: identity proof refused'); }
   get open() { return fn.noiseOpen(this._h) === 1; }
-  get peerIdentity() { return consume(fn.noisePeerIdentity(this._h), 'noise_peer_identity'); }
-  get peerStatic() { return consume(fn.noisePeerStatic(this._h), 'noise_peer_static'); }
-  get handshakeHash() { return consume(fn.noiseHash(this._h), 'noise_handshake_hash'); }
-  encrypt(plaintext) { return consume(fn.noiseEncrypt(this._h, u8(plaintext), u8(plaintext).length), 'noise_encrypt'); }
-  decrypt(record) { return consume(fn.noiseDecrypt(this._h, u8(record), u8(record).length), 'noise_decrypt'); }
-  free() { if (this._h) { fn.noiseFree(this._h); this._h = null; } }
+  get peerIdentity() { return consume(fn.noisePeerIdentity(this._h)); }
+  get peerStatic() { return consume(fn.noisePeerStatic(this._h)); }
+  get handshakeHash() { return consume(fn.noiseHash(this._h)); }
+  encrypt(plaintext) { return consume(fn.noiseEncrypt(this._h, u8(plaintext), u8(plaintext).length)); }
+  decrypt(record) { return consume(fn.noiseDecrypt(this._h, u8(record), u8(record).length)); }
 }
 
 /**
@@ -1262,41 +1248,36 @@ class PeerMesh {
 }
 
 function generateSecureIdentity() {
-  const p = splitBlobList(consume(fn.secIdentity(), 'secure_identity_generate'));
+  const p = splitBlobList(consume(fn.secIdentity()));
   return { kem: { public: p[0], secret: p[1] }, sig: { public: p[2], secret: p[3] } };
 }
 /** A confidential, mutually authenticated, post quantum hybrid link. Pin peerIdentity against the key you expect. */
-class SecureSession {
-  static _wrap(h) { const s = Object.create(SecureSession.prototype); s._h = h; return s; }
+class SecureSession extends NativeObject {
+  static _free = (h) => fn.secFree(h);
   /** Dialing side: encapsulate to the responder's KEM public key, authenticate with sig {public, secret}. */
   static initiate(responderKemPublic, sig) {
     const rk = u8(responderKemPublic), sp = u8(sig.public), ss = u8(sig.secret);
-    const h = fn.secInitiate(rk, rk.length, sp, sp.length, ss, ss.length);
-    if (!h) throw new Error('secure session: initiate failed');
-    return SecureSession._wrap(h);
+    return SecureSession._adopt(fn.secInitiate(rk, rk.length, sp, sp.length, ss, ss.length), 'secure session: initiate failed');
   }
   /** Accepting side: consume the initiator's first message under identity; open at once. */
   static accept(identity, firstMessage) {
     const kp = u8(identity.kem.public), ks = u8(identity.kem.secret), sp = u8(identity.sig.public), ss = u8(identity.sig.secret), m = u8(firstMessage);
-    const h = fn.secAccept(kp, kp.length, ks, ks.length, sp, sp.length, ss, ss.length, m, m.length);
-    if (!h) throw new Error('secure session: initiator refused');
-    return SecureSession._wrap(h);
+    return SecureSession._adopt(fn.secAccept(kp, kp.length, ks, ks.length, sp, sp.length, ss, ss.length, m, m.length), 'secure session: initiator refused');
   }
   /** The handshake message this side must send: msg1 for an initiator, the reply for a responder. */
-  get handshakeMessage() { return consume(fn.secHandshake(this._h), 'secure_handshake_message'); }
+  get handshakeMessage() { return consume(fn.secHandshake(this._h)); }
   /** Initiator only: consume the responder's reply. Throws when the responder does not verify. */
   complete(reply) { if (fn.secComplete(this._h, u8(reply), u8(reply).length) !== 1) throw new Error('secure session: responder refused'); }
   get open() { return fn.secOpen(this._h) === 1; }
-  get peerIdentity() { return consume(fn.secPeer(this._h), 'secure_peer_identity'); }
-  encrypt(plaintext) { return consume(fn.secEncrypt(this._h, u8(plaintext), u8(plaintext).length), 'secure_encrypt'); }
-  decrypt(frame) { return consume(fn.secDecrypt(this._h, u8(frame), u8(frame).length), 'secure_decrypt'); }
-  free() { if (this._h) { fn.secFree(this._h); this._h = null; } }
+  get peerIdentity() { return consume(fn.secPeer(this._h)); }
+  encrypt(plaintext) { return consume(fn.secEncrypt(this._h, u8(plaintext), u8(plaintext).length)); }
+  decrypt(frame) { return consume(fn.secDecrypt(this._h, u8(frame), u8(frame).length)); }
 }
 /** Rebuild a node from Node#snapshot(); every block is replayed through consensus. Throws on a malformed blob. */
 function restoreNode(snapshot, { replay = false } = {}) {
   const b = u8(snapshot); const h = (replay ? fn.nodeRestoreReplay : fn.nodeRestore)(b, b.length);
   if (!h) throw new Error('node restore refused (malformed snapshot)');
-  return Node._wrap(h);
+  return Node._adopt(h);
 }
 
 module.exports = {
@@ -1306,7 +1287,7 @@ module.exports = {
   version: () => fn.version(),
   cryptoBackendVersion: () => fn.backend(),
 
-  hash: (msg) => consume(fn.hash(u8(msg), u8(msg).length), 'hash'),
+  hash: (msg) => consume(fn.hash(u8(msg), u8(msg).length)),
   verifyStateProof: (root, proof) => fn.verifyState(u8(root), u8(proof), u8(proof).length) === 1,
   verifyTxInclusion: (root, proof) => fn.verifyTx(u8(root), u8(proof), u8(proof).length) === 1,
 
@@ -1331,7 +1312,7 @@ module.exports = {
 
   // Threshold (FROST t-of-n) accounts. Cards, commit, ceremony, aggregate.
   createThresholdAccount(n, t) {
-    const blob = consume(fn.thCreate(n, t), 'threshold_create');
+    const blob = consume(fn.thCreate(n, t));
     const count = (blob[0] << 8) | blob[1];
     const cards = [];
     let off = 2;
@@ -1348,7 +1329,7 @@ module.exports = {
   // AssuranceProfile: what tier a posture (1=standard, 2=hardened, 3=fortress)
   // mandates at every seam.
   describeAssurance(level) {
-    const b = consume(fn.asDescribe(level), 'assurance_describe');
+    const b = consume(fn.asDescribe(level));
     return {
       ratcheted: b[0] === 1, vrf: b[1] === 1, thresholdCustody: b[2] === 1, sealedMempool: b[3] === 1,
       sigAlgos: Array.from(b.subarray(5, 5 + b[4])),
@@ -1358,16 +1339,16 @@ module.exports = {
   // Encode a transaction from its fields (e.g. to seal into a SealedMempool).
   encodeTx({ version = 2, chainId = 0, sigAlgo = 1, fee = 0, body, author, signature }) {
     return consume(fn.txEncode(version, BigInt(chainId), sigAlgo, BigInt(fee),
-      u8(body), u8(body).length, u8(author), u8(author).length, u8(signature), u8(signature).length), 'tx_encode');
+      u8(body), u8(body).length, u8(author), u8(author).length, u8(signature), u8(signature).length));
   },
   // Seal an encoded tx to the proposer's hybrid-KEM public key.
   sealTx: (txEncoded, proposerKemPublic) =>
-    consume(fn.smSeal(u8(txEncoded), u8(txEncoded).length, u8(proposerKemPublic), u8(proposerKemPublic).length), 'sealed_tx_seal'),
+    consume(fn.smSeal(u8(txEncoded), u8(txEncoded).length, u8(proposerKemPublic), u8(proposerKemPublic).length)),
   SealedMempool,
 
   // CredentialGate (anonymous membership admission, Option A). A BBS issuer key,
   // a canonical policy, and the holder/verifier present/admit flow.
-  newBBSIssuer: (keyMaterial) => splitBlob(consume(fn.bbsKeygen(u8(keyMaterial), u8(keyMaterial).length), 'bbs_keygen')),
+  newBBSIssuer: (keyMaterial) => splitBlob(consume(fn.bbsKeygen(u8(keyMaterial), u8(keyMaterial).length))),
   CredentialPolicy,
   CredentialGate,
   extractCommitment,
@@ -1375,14 +1356,14 @@ module.exports = {
   CredentialModePseudonymous: 1,
 
   // Composable chains.
-  newBLSValidator: (keyMaterial) => splitBlob(consume(fn.blsKeygen(u8(keyMaterial), u8(keyMaterial).length), 'bls_keygen')),
+  newBLSValidator: (keyMaterial) => splitBlob(consume(fn.blsKeygen(u8(keyMaterial), u8(keyMaterial).length))),
   Blueprint,
-  engineIds: () => decodeIds(consume(fn.registryIds(0), 'registry_ids')),
-  stateModelIds: () => decodeIds(consume(fn.registryIds(1), 'registry_ids')),
-  proposerIds: () => decodeIds(consume(fn.registryIds(2), 'registry_ids')),
+  engineIds: () => decodeIds(consume(fn.registryIds(0))),
+  stateModelIds: () => decodeIds(consume(fn.registryIds(1))),
+  proposerIds: () => decodeIds(consume(fn.registryIds(2))),
   buildGenesis,
-  commitBlueprint: (genesis, bp) => consume(fn.genesisCommitBp(u8(genesis), u8(genesis).length, bp.encoded, bp.encoded.length), 'genesis_commit_blueprint'),
-  genesisHash: (genesis) => consume(fn.genesisHash(u8(genesis), u8(genesis).length), 'genesis_hash'),
+  commitBlueprint: (genesis, bp) => consume(fn.genesisCommitBp(u8(genesis), u8(genesis).length, bp.encoded, bp.encoded.length)),
+  genesisHash: (genesis) => consume(fn.genesisHash(u8(genesis), u8(genesis).length)),
   assembleChain,
   RecordOp, signRecordTx, addressOf, recordFromProof, signRecordTxHybrid,
   signPeerRecord, verifyPeerRecord, readPeerRecord, AddressBook,
@@ -1407,47 +1388,47 @@ module.exports = {
   restoreChain, chainSnapshotError,
 
   commit(card) {
-    const b = consume(fn.thCommit(u8(card), u8(card).length), 'threshold_commit');
+    const b = consume(fn.thCommit(u8(card), u8(card).length));
     return { nonces: b.subarray(0, 64), commitment: b.subarray(64, 130) };
   },
   sealShare: (card, passphrase, ops = 0, mem = 0) =>
-    consume(fn.thShareSeal(u8(card), u8(card).length, passphrase, BigInt(ops), mem), 'threshold_share_seal'),
+    consume(fn.thShareSeal(u8(card), u8(card).length, passphrase, BigInt(ops), mem)),
   unsealShare: (envelope, passphrase) =>
-    consume(fn.thShareUnseal(u8(envelope), u8(envelope).length, passphrase), 'threshold_share_unseal'),
+    consume(fn.thShareUnseal(u8(envelope), u8(envelope).length, passphrase)),
   Ceremony,
 
   // Portable account export (tiered encrypted backup). Returns/takes accounts as
   // { public, secret } Buffers; envelopes are Buffers.
-  hybridKemKeypair: () => splitBlob(consume(fn.kemKeygen(), 'hybrid_kem_keygen')),
+  hybridKemKeypair: () => splitBlob(consume(fn.kemKeygen())),
   sealAccountPassphrase: (publicKey, secret, passphrase, ops = 0, mem = 0) =>
     consume(fn.pSealPass(u8(publicKey), u8(publicKey).length, u8(secret), u8(secret).length,
-      passphrase, BigInt(ops), mem), 'portable_seal_passphrase'),
+      passphrase, BigInt(ops), mem)),
   openAccountPassphrase: (envelope, passphrase) =>
-    splitBlob(consume(fn.pOpenPass(u8(envelope), u8(envelope).length, passphrase), 'portable_open_passphrase')),
+    splitBlob(consume(fn.pOpenPass(u8(envelope), u8(envelope).length, passphrase))),
   sealAccountTo: (publicKey, secret, recipientKemPublic) =>
     consume(fn.pSealTo(u8(publicKey), u8(publicKey).length, u8(secret), u8(secret).length,
-      u8(recipientKemPublic), u8(recipientKemPublic).length), 'portable_seal_to'),
+      u8(recipientKemPublic), u8(recipientKemPublic).length)),
   openAccountTo: (envelope, recipientKemSecret) =>
     splitBlob(consume(fn.pOpenTo(u8(envelope), u8(envelope).length,
-      u8(recipientKemSecret), u8(recipientKemSecret).length), 'portable_open_to')),
+      u8(recipientKemSecret), u8(recipientKemSecret).length))),
   sealAccountSignedTo: (publicKey, secret, recipientKemPublic, senderSigSecret) =>
     consume(fn.pSealSigned(u8(publicKey), u8(publicKey).length, u8(secret), u8(secret).length,
       u8(recipientKemPublic), u8(recipientKemPublic).length,
-      u8(senderSigSecret), u8(senderSigSecret).length), 'portable_seal_signed_to'),
+      u8(senderSigSecret), u8(senderSigSecret).length)),
   openAccountSignedFrom: (envelope, recipientKemSecret, senderSigPublic) =>
     splitBlob(consume(fn.pOpenSigned(u8(envelope), u8(envelope).length,
       u8(recipientKemSecret), u8(recipientKemSecret).length,
-      u8(senderSigPublic), u8(senderSigPublic).length), 'portable_open_signed_from')),
+      u8(senderSigPublic), u8(senderSigPublic).length))),
 
-  ethAddress: (secret32) => consume(fn.ethAddr(u8(secret32)), 'eth_address').toString('utf8'),
-  btcAddress: (secret32) => consume(fn.btcAddr(u8(secret32)), 'btc_address').toString('utf8'),
-  solAddress: (ed64) => consume(fn.solAddr(u8(ed64)), 'sol_address').toString('utf8'),
-  erc20TransferCalldata: (to20, amount) => consume(fn.erc20(u8(to20), BigInt(amount)), 'erc20'),
-  functionSelector: (signature) => consume(fn.selector(signature), 'selector'),
+  ethAddress: (secret32) => consume(fn.ethAddr(u8(secret32))).toString('utf8'),
+  btcAddress: (secret32) => consume(fn.btcAddr(u8(secret32))).toString('utf8'),
+  solAddress: (ed64) => consume(fn.solAddr(u8(ed64))).toString('utf8'),
+  erc20TransferCalldata: (to20, amount) => consume(fn.erc20(u8(to20), BigInt(amount))),
+  functionSelector: (signature) => consume(fn.selector(signature)),
   signLegacyTx({ nonce = 0, gasPrice = 0, gasLimit = 0, to = null, value = 0, data = null, chainId = 1, secret }) {
     const t = to ? u8(to) : null;
     const d = data ? u8(data) : null;
     return consume(fn.signLegacy(BigInt(nonce), BigInt(gasPrice), BigInt(gasLimit),
-      t, t ? 1 : 0, BigInt(value), d, d ? d.length : 0, BigInt(chainId), u8(secret)), 'sign_legacy');
+      t, t ? 1 : 0, BigInt(value), d, d ? d.length : 0, BigInt(chainId), u8(secret)));
   },
 };

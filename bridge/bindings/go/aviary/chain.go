@@ -197,7 +197,16 @@ func AssembleChain(genesis []byte, me uint32, blsPub, blsSec []byte) (*Chain, er
 	return &Chain{h: h}, nil
 }
 
-func (c *Chain) Free()          { C.aviary_chain_free(c.h) }
+// Free releases the Chain. Calling it again does nothing.
+func (c *Chain) Free() {
+	if c.h != nil && c.handle != 0 {
+		C.aviary_chain_set_event_hook(c.h, nil, nil)
+		c.handle.Delete()
+		c.handle = 0
+	}
+	C.aviary_chain_free(c.h)
+	c.h = nil
+}
 func (c *Chain) Height() uint64 { return uint64(C.aviary_chain_height(c.h)) }
 
 // Blueprint is the mixture this chain runs (encoded).

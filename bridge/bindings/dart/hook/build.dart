@@ -15,10 +15,8 @@ const _macOSPlugins = ['aviary', 'aviary_lite'];
 /// application on Linux, Windows or macOS carries the library with its
 /// executable and loads it with no package config and no AVIARY_DYLIB.
 ///
-/// Linux and Windows: the engine is a CI build, checked against the SHA-256
-/// pinned in native/desktop_engines.sha256, or a build from the C++ sources
-/// when this package comes from a checkout of the repository. See
-/// [DesktopEngine] and the README, "Linux and Windows engines".
+/// Linux and Windows: the engine in `native/<os>-<arch>/`, or a build from the
+/// C++ sources when the application asks for it. See [DesktopEngine].
 ///
 /// macOS: the prebuilt engine in `native/darwin-<arch>/`, unless the
 /// application depends on the aviary or aviary_lite plugin: those link the

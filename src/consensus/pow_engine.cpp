@@ -44,18 +44,18 @@ Hash mul_div_target(const Hash& target, std::uint64_t m, std::uint64_t d) {
   const auto l = to_limbs(target);
   // 256 x 64 -> up to 320-bit product in five limbs (p[0] most significant).
   std::array<std::uint64_t, 5> p{};
-  unsigned __int128 carry = 0;
+  codec::u128 carry = 0;
   for (int i = 3; i >= 0; --i) {
-    const unsigned __int128 cur = static_cast<unsigned __int128>(l[i]) * m + carry;
+    const codec::u128 cur = static_cast<codec::u128>(l[i]) * m + carry;
     p[i + 1] = static_cast<std::uint64_t>(cur);
     carry = cur >> 64;
   }
   p[0] = static_cast<std::uint64_t>(carry);
   // Long-divide the 320-bit value by d.
   std::array<std::uint64_t, 5> q{};
-  unsigned __int128 rem = 0;
+  codec::u128 rem = 0;
   for (int i = 0; i < 5; ++i) {
-    const unsigned __int128 acc = (rem << 64) | p[i];
+    const codec::u128 acc = (rem << 64) | p[i];
     q[i] = static_cast<std::uint64_t>(acc / d);
     rem = acc % d;
   }

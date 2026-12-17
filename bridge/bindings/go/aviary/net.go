@@ -69,6 +69,7 @@ func (n *NetNode) Free() {
 		n.handle = 0
 	}
 	C.aviary_net_node_free(n.h)
+	n.h = nil
 }
 
 // AddPeer adds a mesh neighbour.
@@ -227,7 +228,11 @@ func AcceptSecureSession(me SecureIdentity, firstMessage []byte) (*SecureSession
 	return &SecureSession{h}, nil
 }
 
-func (s *SecureSession) Free() { C.aviary_secure_free(s.h) }
+// Free releases the SecureSession. Calling it again does nothing.
+func (s *SecureSession) Free() {
+	C.aviary_secure_free(s.h)
+	s.h = nil
+}
 
 // HandshakeMessage is what this side must send: the first message for an
 // initiator, the reply for a responder.

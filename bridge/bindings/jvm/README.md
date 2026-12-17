@@ -11,14 +11,14 @@ Requires JDK 22+ (FFM is stable since 22).
 
 ```bash
 # from this directory; build the native lib first: (cd ../../.. && cmake --build build)
-javac src/aviary/*.java -d out
+javac {src,ffm,demo}/aviary/*.java -d out
 LIB="$PWD/../../../build/libaviary_c.dylib"
 
 # Java
 java --enable-native-access=ALL-UNNAMED -cp out -Daviary.path="$LIB" aviary.Main
 
 # Kotlin
-kotlinc Demo.kt -cp out -include-runtime -d demo.jar
+kotlinc demo/Demo.kt -cp out -include-runtime -d demo.jar
 java --enable-native-access=ALL-UNNAMED -cp out:demo.jar -Daviary.path="$LIB" DemoKt
 ```
 
@@ -27,12 +27,25 @@ The native library is resolved by `NativeLoader`: `-Daviary.path` / env
 the repo `build/` dir. Every engine is self contained, one library per
 platform.
 
+`src/` is the API and has no native access of its own: `aviary-android` compiles
+the same files. `ffm/` connects it to the engine with FFM, `demo/` holds the
+programs above. The jar contains `src/`, `ffm/` and the engines.
+
 ## Surface
 
 `Aviary` (AutoCloseable) -> `version`, `cryptoBackend`, `createNode`,
 `ethAddress`/`btcAddress`/`solAddress`, `verifyStateProof`. `Aviary.Node`
 -> `newAccount`, `credit`, `submitTransfer`, `produceBlock`, `height`/`balance`/
 `nonce`/`mempoolSize`, `stateRoot`, `drainEvents`, `metrics`, `proveAccount`.
+
+## Lifetimes
+
+Nodes, chains, stores, gates and sessions are `AutoCloseable`. Closing one
+twice is safe, and a call on a closed one throws `IllegalStateException`.
+Arguments are copied for the length of a call, then wiped and released. An
+exception thrown inside a callback goes to the thread's uncaught exception
+handler and the engine treats the callback as refused. A failed call throws
+the engine's message directly, not wrapped in another exception.
 
 ## Events, persistence, custody signing and networking
 
@@ -140,8 +153,8 @@ bash scripts/jvm/build_jar.sh 1.0.0
 java --enable-native-access=ALL-UNNAMED -jar dist/jvm/aviary-1.0.0.jar
 ```
 
-The jar carries the compiled binding and the native engine for macOS arm64,
-Linux x64 and arm64 and Windows x64 under `/native/<os>-<arch>/`; `NativeLoader`
+The jar carries the compiled binding and the native engine for macOS
+and Linux (x64 and arm64) and Windows x64 under `/native/<os>-<arch>/`; `NativeLoader`
 extracts the slot (every file in its `index.txt`, today one self contained
 library with CipherBird linked in) into a temporary directory, and
 `-Daviary.path` or `AVIARY_DYLIB` still override it. Attach the jar to a GitHub release or

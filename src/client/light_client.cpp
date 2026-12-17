@@ -72,8 +72,8 @@ LightClient::Result LightClient::check_skip(const BlockHeader& h, const consensu
     if (auto mine = vset_.index_of(h_set.at(idx).bls_pubkey)) overlap += vset_.at(*mine).power;
   }
   // overlap / total > num / den  <=>  overlap * den > total * num  (no floats, no rounding)
-  const unsigned __int128 lhs = static_cast<unsigned __int128>(overlap) * trust_den_;
-  const unsigned __int128 rhs = static_cast<unsigned __int128>(vset_.total_power()) * trust_num_;
+  const codec::u128 lhs = static_cast<codec::u128>(overlap) * trust_den_;
+  const codec::u128 rhs = static_cast<codec::u128>(vset_.total_power()) * trust_num_;
   if (!(lhs > rhs)) return Result::thin_overlap("insufficient overlap with the trusted validator set");
   return Result::success();
 }

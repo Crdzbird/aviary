@@ -1,12 +1,13 @@
 {
   "name": "aviary-ledger",
   "version": "1.1.1",
-  "description": "Aviary for Node.js: a ledger with BFT consensus, composable chains, application records, light clients, custody, networking and EVM, Bitcoin and Solana interop over koffi FFI, with TypeScript types. Native libraries for macOS arm64 and Linux x64 and arm64 are bundled.",
+  "description": "Aviary for Node.js: a ledger with BFT consensus, composable chains, application records, light clients, custody, networking and EVM, Bitcoin and Solana interop over koffi FFI, with TypeScript types. The native engine for macOS, Linux and Windows is bundled.",
   "main": "index.js",
   "types": "index.d.ts",
   "files": [
     "index.js",
     "index.d.ts",
+    "lib/",
     "prebuilds/",
     "README.md",
     "CHANGELOG.md",
@@ -39,7 +40,8 @@
   ],
   "os": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
   ],
   "cpu": [
     "arm64",

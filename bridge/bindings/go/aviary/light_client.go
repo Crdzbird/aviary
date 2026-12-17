@@ -63,7 +63,11 @@ func NewLightClient(chainID uint64, validators []GenesisValidator, trustedHeader
 	return &LightClient{h}, nil
 }
 
-func (l *LightClient) Free()                { C.aviary_light_client_free(l.h) }
+// Free releases the LightClient. Calling it again does nothing.
+func (l *LightClient) Free() {
+	C.aviary_light_client_free(l.h)
+	l.h = nil
+}
 func (l *LightClient) Height() uint64       { return uint64(C.aviary_light_client_height(l.h)) }
 func (l *LightClient) Tip() ([]byte, error) { return takeBuf(C.aviary_light_client_tip(l.h)) }
 

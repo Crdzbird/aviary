@@ -26,6 +26,8 @@ DerivedData/
 **/native/
 
 # -- Go --
+# The engine archives the module ships (scripts/build_static_archive.sh)
+!/bridge/bindings/go/aviary/*.a
 # Compiled example servers (extension-less binaries)
 /examples/atlas/server/atlas-server
 /examples/sentinel/server/sentinel-server

@@ -14,18 +14,15 @@
   keeps the newest 16384 events and counts what it dropped.
 - Windows x64: `aviary_c.dll`, built with MinGW-w64. The TCP transport and
   the admission socket run on Winsock 2.
-- The Linux and Windows engines are no longer in the package or the
-  repository. CI builds, tests and attests them on their own operating
-  systems against CipherBird's attested static archive (pinned by SHA-256
-  in `cmake/cipherbird_pin.cmake`), and the build hook gets the engine by
-  itself: a staged engine checked against `native/desktop_engines.sha256`,
-  a build from the C++ sources in a git or path checkout, or a download
-  of the pinned release asset of this version. A file whose SHA-256 is not
-  the pinned one fails the build. `hooks.user_defines.aviary_dart.engine`
-  and `engine_mirror` choose the path or a mirror.
+- The Linux and Windows engines are built, tested and attested by CI on their
+  own operating systems, against CipherBird's attested static archive. A
+  build downloads nothing. In a git or path checkout,
+  `hooks.user_defines.aviary_dart.engine: source` builds the engine from the
+  C++ sources instead.
+- Intel Macs have an engine.
 - The Linux engines need glibc 2.35 or newer (built on Ubuntu 22.04, with
   libstdc++ linked in).
-- Needs `code_assets` 2.2, `crypto` 3.0.8 and `ffi` 2.2.
+- Needs `code_assets` 2.2 and `ffi` 2.2.
 - The WebAssembly engine no longer ships inside Android, iOS and desktop
   Flutter apps, which saves 1.2 MB. Needs Flutter 3.41 or later to take effect.
 

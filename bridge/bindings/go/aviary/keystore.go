@@ -39,7 +39,11 @@ func LoadKeyStore(blob []byte) (*KeyStore, error) {
 	return &KeyStore{h}, nil
 }
 
-func (k *KeyStore) Free() { C.aviary_keystore_free(k.h) }
+// Free releases the KeyStore. Calling it again does nothing.
+func (k *KeyStore) Free() {
+	C.aviary_keystore_free(k.h)
+	k.h = nil
+}
 
 // AddAccount seals an account's secret and returns its 32-byte address. Requires
 // the store to be unlocked.

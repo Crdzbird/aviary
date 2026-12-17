@@ -106,7 +106,11 @@ func NewCredentialGate(p *CredentialPolicy) *CredentialGate {
 	return &CredentialGate{C.aviary_credential_gate_new(bp(p.encoded), C.size_t(len(p.encoded)))}
 }
 
-func (g *CredentialGate) Free() { C.aviary_credential_gate_free(g.h) }
+// Free releases the CredentialGate. Calling it again does nothing.
+func (g *CredentialGate) Free() {
+	C.aviary_credential_gate_free(g.h)
+	g.h = nil
+}
 
 // RevokeIssuerEpoch bulk-revokes every credential issued in the given epoch.
 func (g *CredentialGate) RevokeIssuerEpoch(epoch uint32) {

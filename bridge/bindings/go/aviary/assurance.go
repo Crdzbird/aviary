@@ -75,7 +75,11 @@ func NewSealedMempool(capacity int) *SealedMempool {
 	return &SealedMempool{C.aviary_sealed_mempool_new(C.size_t(capacity))}
 }
 
-func (m *SealedMempool) Free() { C.aviary_sealed_mempool_free(m.h) }
+// Free releases the SealedMempool. Calling it again does nothing.
+func (m *SealedMempool) Free() {
+	C.aviary_sealed_mempool_free(m.h)
+	m.h = nil
+}
 
 // Add admits a sealed submission (no decryption). Returns false if full/rejected.
 func (m *SealedMempool) Add(sealedTx []byte) bool {

@@ -2,9 +2,14 @@
 
 ## Unreleased
 
-- **Breaking:** the module no longer depends on CipherBird's Go module. The
-  engine is linked into `libaviary_c`; build a static binary with
-  `-tags aviary_static` alone.
+- **Breaking:** the module no longer depends on CipherBird's Go module, and it
+  carries the engine itself: `go get` and `go build` work with nothing else
+  built or installed on macOS, Linux and Windows. The engine's private
+  libraries are not visible to the program. To link a local build, use
+  `-tags aviary_shared` (the old default) or `-tags aviary_static`.
+- `Free` can be called twice on every type. A chain with an event hook no
+  longer leaks it.
+- An empty result is an empty slice, not an error.
 - The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL
   3.5.10, liboqs 0.17.0, libsecp256k1 0.8.0, blst 0.3.17). Data sealed and
   signatures made by 1.1.1 still open and verify.

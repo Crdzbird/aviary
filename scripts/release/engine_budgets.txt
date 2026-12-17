@@ -1,15 +1,23 @@
 # The most bytes each engine may take. Raise a line only in the change that
 # needs the room. Desktop engines go by asset name, the others by path.
 3500000 bridge/bindings/aviary/android/src/main/jniLibs/arm64-v8a/libaviary_c.so
+2650000 bridge/bindings/aviary/android/src/main/jniLibs/armeabi-v7a/libaviary_c.so
 4750000 bridge/bindings/aviary/android/src/main/jniLibs/x86_64/libaviary_c.so
 3500000 bridge/bindings/aviary_lite/android/src/main/jniLibs/arm64-v8a/libaviary_c.so
+2650000 bridge/bindings/aviary_lite/android/src/main/jniLibs/armeabi-v7a/libaviary_c.so
 4750000 bridge/bindings/aviary_lite/android/src/main/jniLibs/x86_64/libaviary_c.so
 2950000 bridge/bindings/aviary/ios/aviary/AviaryC.xcframework/ios-arm64/AviaryC.framework/AviaryC
 2950000 bridge/bindings/aviary_lite/ios/aviary_lite/AviaryC.xcframework/ios-arm64/AviaryC.framework/AviaryC
-3800000 bridge/bindings/aviary/macos/aviary/AviaryC.xcframework/macos-arm64/AviaryC.framework/Versions/A/AviaryC
-3800000 bridge/bindings/aviary_lite/macos/aviary_lite/AviaryC.xcframework/macos-arm64/AviaryC.framework/Versions/A/AviaryC
+9200000 bridge/bindings/aviary/macos/aviary/AviaryC.xcframework/macos-arm64_x86_64/AviaryC.framework/Versions/A/AviaryC
+9200000 bridge/bindings/aviary_lite/macos/aviary_lite/AviaryC.xcframework/macos-arm64_x86_64/AviaryC.framework/Versions/A/AviaryC
 3800000 bridge/bindings/dart/native/darwin-arm64/libaviary_c.dylib
+5500000 bridge/bindings/dart/native/darwin-x64/libaviary_c.dylib
+8500000 bridge/bindings/go/aviary/libaviary_c_darwin_arm64.a
+11000000 bridge/bindings/go/aviary/libaviary_c_darwin_amd64.a
 1150000 bridge/bindings/dart/native/web/aviary.wasm
 7250000 libaviary_c-linux-x64.so
 5500000 libaviary_c-linux-arm64.so
-9700000 aviary_c-windows-x64.dll
+9500000 aviary_c-windows-x64.dll
+19000000 libaviary_c_linux_amd64.a
+17000000 libaviary_c_linux_arm64.a
+14000000 libaviary_c_windows_amd64.a

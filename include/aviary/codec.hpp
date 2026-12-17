@@ -15,7 +15,12 @@
 namespace aviary::codec {
 
 /// 128-bit unsigned, used for value/amount fields (fixed 16-byte wire form).
+/// Compilers for 32-bit processors have no __int128.
+#ifdef __SIZEOF_INT128__
 using u128 = unsigned __int128;
+#else
+using u128 = unsigned _BitInt(128);
+#endif
 
 using Bytes = std::vector<std::uint8_t>;
 using ByteView = std::span<const std::uint8_t>;

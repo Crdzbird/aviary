@@ -1,4 +1,4 @@
-//go:build aviary_pkgconfig
+//go:build aviary_pkgconfig && !aviary_static && !aviary_shared
 
 package aviary
 

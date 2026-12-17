@@ -25,18 +25,18 @@ echo "-- 3/6  Dart binding -------------------------------------------------"
 ( cd bridge/bindings/dart && dart pub get && dart run bin/demo.dart && dart run bin/node_demo.dart )
 
 echo "-- 4/6  Go binding ---------------------------------------------------"
-( cd bridge/bindings/go && CGO_ENABLED=1 go vet -unsafeptr=false ./... && CGO_ENABLED=1 go test ./... && CGO_ENABLED=1 go run ./cmd/demo )
-for example in atlas interop sentinel; do ( cd "examples/$example/server" && CGO_ENABLED=1 go build -o /dev/null ./... ); done
+( cd bridge/bindings/go && CGO_ENABLED=1 go vet -tags aviary_shared ./... && CGO_ENABLED=1 go test -tags aviary_shared ./... && CGO_ENABLED=1 go run -tags aviary_shared ./cmd/demo )
+for example in atlas interop sentinel; do ( cd "examples/$example/server" && CGO_ENABLED=1 go build -tags aviary_shared -o /dev/null ./... ); done
 
 echo "-- 5/6  JVM binding (Java + Kotlin) ----------------------------------"
 if command -v javac >/dev/null 2>&1; then
   LIB="$ROOT/build/libaviary_c.dylib"
   [[ -f "$LIB" ]] || LIB="$ROOT/build/libaviary_c.so"
-  ( cd bridge/bindings/jvm && javac src/aviary/*.java -d out \
+  ( cd bridge/bindings/jvm && javac {src,ffm,demo}/aviary/*.java -d out \
       && java --enable-native-access=ALL-UNNAMED -cp out -Daviary.path="$LIB" aviary.Main >/dev/null \
       && echo "  Java demo OK" )
   if command -v kotlinc >/dev/null 2>&1; then
-    ( cd bridge/bindings/jvm && kotlinc Demo.kt -cp out -include-runtime -d demo.jar 2>/dev/null \
+    ( cd bridge/bindings/jvm && kotlinc demo/Demo.kt -cp out -include-runtime -d demo.jar 2>/dev/null \
         && java --enable-native-access=ALL-UNNAMED -cp out:demo.jar -Daviary.path="$LIB" DemoKt >/dev/null \
         && echo "  Kotlin demo OK" )
   fi
