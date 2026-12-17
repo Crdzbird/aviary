@@ -19,7 +19,7 @@ public struct AviaryError: Error, CustomStringConvertible {
 
     /// Why the engine call just made on this thread failed.
     static func last(_ what: String) -> AviaryError {
-        let kind = Kind(rawValue: Int32(aviary_last_status())) ?? .failed
+        let kind = Kind(rawValue: Int32(aviary_last_status().rawValue)) ?? .failed
         let reason = String(cString: aviary_last_error())
         return AviaryError(message: reason.isEmpty ? "\(what) failed" : "\(what): \(reason)", kind: kind)
     }
