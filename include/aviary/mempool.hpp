@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "aviary/signature_cache.hpp"
@@ -86,6 +87,11 @@ class Mempool {
 
   /// Remove transactions by id (e.g. after a block commits).
   void remove(const std::vector<Hash>& txids);
+
+  /// Remove transactions [state] can never accept because their sender already
+  /// used their number, such as one replaced by another that went into a block.
+  void remove_stale(const StateMachine& state);
+
   /// The highest nonce among the account model transfers pending from the
   /// account at [sender], or nullopt when none is pending.
   std::optional<std::uint64_t> highest_pending_nonce(const Hash& sender) const;
@@ -100,12 +106,31 @@ class Mempool {
   void set_credential_gate(const consensus::CredentialGate* gate) { gate_ = gate; }
 
  private:
+  struct Pending {
+    Transaction tx;
+    std::size_t encoded_size = 0;
+    std::optional<Hash> sender;                  ///< absent without a single author
+    std::optional<std::uint64_t> transfer_nonce; ///< absent unless an account transfer
+  };
+  /// Block order: the highest declared fee first, then the lowest id.
+  struct Rank {
+    codec::u128 fee = 0;
+    Hash id{};
+    bool operator<(const Rank& other) const { return fee != other.fee ? fee > other.fee : id < other.id; }
+  };
+  struct Sender {
+    std::size_t pending = 0;
+    std::multiset<std::uint64_t> transfer_nonces;
+  };
+  using Pool = std::map<Hash, Pending>;
+
+  void insert(const Hash& id, Pending pending);
+  void erase(Pool::iterator it);
+
   MempoolConfig cfg_;
-  // Keyed by txid -> deterministic iteration order for selection.
-  std::map<Hash, Transaction> pool_;
-  // Pending-tx count per sender address (BLAKE3(author)), for the per-account
-  // cap. Only tracks txs with a non-empty author.
-  std::map<Hash, std::size_t> per_account_;
+  Pool pool_;
+  std::set<Rank> ranking_;
+  std::map<Hash, Sender> senders_;
   std::shared_ptr<SignatureCache> sig_cache_;
   observe::EventBus* bus_ = nullptr;
   const consensus::CredentialGate* gate_ = nullptr;

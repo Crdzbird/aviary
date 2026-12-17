@@ -21,7 +21,7 @@ Hash to_hash(const Bytes& b) {
 // -- Transaction --------------------------------------------------------------
 
 Bytes Transaction::signing_bytes() const {
-  codec::CodecWriter w;
+  codec::CodecWriter w(encoded_size());
   w.write_u8(version);
   w.write_u64(chain_id);
   if (version >= 2) {
@@ -33,8 +33,14 @@ Bytes Transaction::signing_bytes() const {
   return w.take();
 }
 
+std::size_t Transaction::encoded_size() const {
+  constexpr std::size_t kLengths = 3 * sizeof(std::uint32_t);
+  const std::size_t envelope = version >= 2 ? 26 : 9;
+  return envelope + kLengths + body.size() + author.size() + signature.size();
+}
+
 Bytes Transaction::encode() const {
-  codec::CodecWriter w;
+  codec::CodecWriter w(encoded_size());
   w.write_u8(version);
   w.write_u64(chain_id);
   if (version >= 2) {

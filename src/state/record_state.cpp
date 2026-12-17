@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "aviary/crypto.hpp"
-#include "aviary/merkle.hpp"
 
 namespace aviary {
 
@@ -21,19 +20,21 @@ Hash to_hash(const Bytes& b) {
   return h;
 }
 
-constexpr std::uint8_t kRecordLeafTag = 0x01;
-constexpr std::uint8_t kNonceLeafTag = 0x02;
-
 }  // namespace
 
 const RecordStateMachine::Record* RecordStateMachine::record(const Hash& key) const {
-  const auto it = records_.find(key);
-  return it == records_.end() ? nullptr : &it->second;
+  const Content* found = slots_.find(Slot{Kind::kRecord, key});
+  return found ? found->record.get() : nullptr;
 }
 
 std::uint64_t RecordStateMachine::nonce(const Hash& address) const {
-  const auto it = nonces_.find(address);
-  return it == nonces_.end() ? 0 : it->second;
+  const Content* found = slots_.find(Slot{Kind::kNonce, address});
+  return found ? found->nonce : 0;
+}
+
+void RecordStateMachine::store(const Hash& key, Record record) {
+  if (this->record(key) == nullptr) ++records_;
+  slots_.put(Slot{Kind::kRecord, key}, Content{std::make_shared<const Record>(std::move(record)), 0});
 }
 
 RecordStateMachine::Write RecordStateMachine::decode_write(const Bytes& body) {
@@ -56,33 +57,21 @@ Bytes RecordStateMachine::encode_write(const Write& w) {
   return out.take();
 }
 
-std::vector<Bytes> RecordStateMachine::leaf_preimages() const {
-  std::vector<Bytes> out;
-  out.reserve(records_.size() + nonces_.size());
-  for (const auto& [key, rec] : records_) {
-    codec::CodecWriter w;
-    w.write_u8(kRecordLeafTag);
-    w.write_fixed_bytes(view(key), 32);
-    w.write_fixed_bytes(view(rec.owner), 32);
-    w.write_u64(rec.version);
-    w.write_bytes(view(rec.value));
-    out.push_back(w.take());
+Bytes RecordStateMachine::Leaf::preimage(const Slot& slot, const Content& content) {
+  codec::CodecWriter w;
+  w.write_u8(static_cast<std::uint8_t>(slot.kind));
+  w.write_fixed_bytes(view(slot.id), 32);
+  if (slot.kind == Kind::kNonce) {
+    w.write_u64(content.nonce);
+    return w.take();
   }
-  for (const auto& [addr, n] : nonces_) {
-    codec::CodecWriter w;
-    w.write_u8(kNonceLeafTag);
-    w.write_fixed_bytes(view(addr), 32);
-    w.write_u64(n);
-    out.push_back(w.take());
-  }
-  return out;
+  w.write_fixed_bytes(view(content.record->owner), 32);
+  w.write_u64(content.record->version);
+  w.write_bytes(view(content.record->value));
+  return w.take();
 }
 
-Hash RecordStateMachine::state_root() const {
-  std::vector<Hash> leaves;
-  for (const Bytes& p : leaf_preimages()) leaves.push_back(crypto::hash_tagged(crypto::Domain::kLeaf, p));
-  return merkle::compute_root(leaves);
-}
+Hash RecordStateMachine::state_root() const { return slots_.root(); }
 
 ValidationResult RecordStateMachine::validate(const Transaction& tx) const {
   if (tx.algo() == SigAlgo::kEd25519) {
@@ -120,44 +109,51 @@ ValidationResult RecordStateMachine::validate(const Transaction& tx) const {
 void RecordStateMachine::apply(const Transaction& tx) {
   const Write w = decode_write(tx.body);
   const Hash author = crypto::address_of(view(tx.author));
-  nonces_[author] = nonce(author) + 1;
-  switch (w.op) {
-    case kPut: {
-      Record& rec = records_[w.key];
-      if (rec.version == 0) rec.owner = author;
-      rec.version += 1;
-      rec.value = w.value;
-      return;
-    }
-    case kTransfer: {
-      Record& rec = records_[w.key];
-      rec.owner = to_hash(w.value);
-      rec.version += 1;
-      return;
-    }
-    default:
-      records_.erase(w.key);
+  slots_.put(Slot{Kind::kNonce, author}, Content{nullptr, nonce(author) + 1});
+  if (w.op == kDelete) {
+    slots_.erase(Slot{Kind::kRecord, w.key});
+    --records_;
+    return;
+  }
+  const Record* existing = record(w.key);
+  Record next = existing ? *existing : Record{author, 0, {}};
+  next.version += 1;
+  if (w.op == kPut) next.value = w.value;
+  if (w.op == kTransfer) next.owner = to_hash(w.value);
+  store(w.key, std::move(next));
+}
+
+std::optional<std::uint64_t> RecordStateMachine::sequence(const Transaction& tx) const {
+  try {
+    return decode_write(tx.body).nonce;
+  } catch (const codec::CodecError&) {
+    return std::nullopt;
   }
 }
+
+std::optional<std::uint64_t> RecordStateMachine::next_sequence(const Hash& address) const { return nonce(address); }
 
 std::unique_ptr<StateMachine> RecordStateMachine::clone() const {
   return std::make_unique<RecordStateMachine>(*this);
 }
 
 Bytes RecordStateMachine::serialize() const {
+  const auto& slots = slots_.entries();
+  const auto first_nonce = slots.begin() + static_cast<std::ptrdiff_t>(records_);
   codec::CodecWriter w;
-  w.write_u32(static_cast<std::uint32_t>(records_.size()));
-  for (const auto& [key, rec] : records_) {
-    w.write_fixed_bytes(view(key), 32);
+  w.write_u32(static_cast<std::uint32_t>(records_));
+  std::for_each(slots.begin(), first_nonce, [&w](const auto& entry) {
+    const Record& rec = *entry.second.record;
+    w.write_fixed_bytes(view(entry.first.id), 32);
     w.write_fixed_bytes(view(rec.owner), 32);
     w.write_u64(rec.version);
     w.write_bytes(view(rec.value));
-  }
-  w.write_u32(static_cast<std::uint32_t>(nonces_.size()));
-  for (const auto& [addr, n] : nonces_) {
-    w.write_fixed_bytes(view(addr), 32);
-    w.write_u64(n);
-  }
+  });
+  w.write_u32(static_cast<std::uint32_t>(slots.size() - records_));
+  std::for_each(first_nonce, slots.end(), [&w](const auto& entry) {
+    w.write_fixed_bytes(view(entry.first.id), 32);
+    w.write_u64(entry.second.nonce);
+  });
   return w.take();
 }
 
@@ -171,45 +167,24 @@ std::unique_ptr<RecordStateMachine> RecordStateMachine::deserialize(codec::ByteV
     rec.owner = to_hash(r.read_fixed_bytes(32));
     rec.version = r.read_u64();
     rec.value = r.read_bytes();
-    sm->records_[key] = std::move(rec);
+    sm->store(key, std::move(rec));
   }
   const std::uint32_t m = r.read_u32();
   for (std::uint32_t i = 0; i < m; ++i) {
     const Hash addr = to_hash(r.read_fixed_bytes(32));
-    sm->nonces_[addr] = r.read_u64();
+    sm->slots_.put(Slot{Kind::kNonce, addr}, Content{nullptr, r.read_u64()});
   }
   r.assert_fully_consumed();
   return sm;
 }
 
 StateProof RecordStateMachine::prove_record(const Hash& key) const {
-  const std::vector<Bytes> preimages = leaf_preimages();
-  std::vector<Hash> leaves;
-  leaves.reserve(preimages.size());
-  StateProof proof;
-  std::uint32_t index = 0;
-  bool found = false;
-  for (std::uint32_t i = 0; i < preimages.size(); ++i) {
-    leaves.push_back(crypto::hash_tagged(crypto::Domain::kLeaf, preimages[i]));
-    if (i < records_.size() && !found) {
-      auto it = records_.begin();
-      std::advance(it, i);
-      if (it->first == key) {
-        found = true;
-        index = i;
-        proof.leaf_preimage = preimages[i];
-      }
-    }
-  }
-  proof.leaf_count = static_cast<std::uint32_t>(leaves.size());
-  proof.present = found;
-  if (found) proof.proof = merkle::make_proof(leaves, index);
-  return proof;
+  return slots_.prove(Slot{Kind::kRecord, key});
 }
 
 RecordStateMachine::RecordLeaf RecordStateMachine::decode_record_leaf(const Bytes& preimage) {
   codec::CodecReader r(view(preimage));
-  if (r.read_u8() != kRecordLeafTag) throw codec::CodecError("not a record leaf");
+  if (r.read_u8() != static_cast<std::uint8_t>(Kind::kRecord)) throw codec::CodecError("not a record leaf");
   RecordLeaf leaf;
   leaf.key = to_hash(r.read_fixed_bytes(32));
   leaf.owner = to_hash(r.read_fixed_bytes(32));

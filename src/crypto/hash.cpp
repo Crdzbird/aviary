@@ -13,6 +13,12 @@ Hash blake3_256(const std::uint8_t* data, std::size_t len) {
 Hash blake3_256(const std::vector<std::uint8_t>& data) { return blake3_256(data.data(), data.size()); }
 
 Hash hash_tagged(Domain tag, const std::vector<std::uint8_t>& data) {
+  std::array<std::uint8_t, 256> small;
+  if (data.size() < small.size()) {
+    small[0] = static_cast<std::uint8_t>(tag);
+    std::copy(data.begin(), data.end(), small.begin() + 1);
+    return blake3_256(small.data(), 1 + data.size());
+  }
   std::vector<std::uint8_t> buf;
   buf.reserve(1 + data.size());
   buf.push_back(static_cast<std::uint8_t>(tag));

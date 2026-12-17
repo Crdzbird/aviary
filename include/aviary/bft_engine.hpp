@@ -6,6 +6,7 @@
 #include <set>
 #include <vector>
 
+#include "aviary/commit_verifier.hpp"
 #include "aviary/consensus.hpp"
 #include "aviary/consensus_engine.hpp"
 #include "aviary/ledger.hpp"
@@ -29,7 +30,7 @@ namespace aviary::consensus {
 class BftEngine : public ConsensusEngine {
  public:
   BftEngine(ValidatorSet vset, std::unique_ptr<Ledger> ledger)
-      : vset_(vset), prev_vset_(std::move(vset)), ledger_(std::move(ledger)) {}
+      : vset_(vset), prev_vset_(std::move(vset)), ledger_(std::move(ledger)), verifier_(ledger_->spec().chain_id) {}
 
   const Ledger& ledger() const override { return *ledger_; }
   /// Resumes an engine built over a restored Ledger: [tip_commit] is the
@@ -146,6 +147,7 @@ class BftEngine : public ConsensusEngine {
   // The certificate that finalized the current tip - embedded as the next
   // block's last commit. Absent until the first block finalizes.
   std::optional<CommitCertificate> last_commit_;
+  mutable CommitVerifier verifier_;
   std::set<std::uint32_t> equivocators_;  // proven double-signers
   observe::EventBus* bus_ = nullptr;
   observe::MetricsRegistry* metrics_ = nullptr;

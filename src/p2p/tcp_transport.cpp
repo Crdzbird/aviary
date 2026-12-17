@@ -3,11 +3,13 @@
 #include "aviary/armored.hpp"
 #include "aviary/noise_session.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <map>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -24,8 +26,16 @@ using Clock = std::chrono::steady_clock;
 // How long after arming before a consensus timeout fires. On localhost the happy
 // path finishes via messages well before this; the timeout only matters when a
 // proposer is slow or missing (or a link dropped and messages were lost), so a
-// modest value keeps a real network live without making the tests slow.
+// modest value keeps a real network live without making the tests slow. Every
+// round waits longer than the one before, so a network slower than the first
+// timeout still reaches a round in which all votes arrive.
 constexpr int kTimeoutMs = 200;
+constexpr int kTimeoutStepMs = 100;
+constexpr int kMaxTimeoutMs = 10000;
+
+std::int64_t timeout_ms(std::uint32_t round) {
+  return std::min<std::int64_t>(kTimeoutMs + std::int64_t{kTimeoutStepMs} * round, kMaxTimeoutMs);
+}
 
 // A node can't wait forever for a peer that will never connect (excluded by the
 // allow-list, partitioned, or simply down). Once every expected peer is up we
@@ -34,8 +44,11 @@ constexpr int kTimeoutMs = 200;
 constexpr int kConnectGraceMs = 1500;
 
 // Backoff between redial attempts to a peer whose connection dropped (or whose
-// listener isn't up yet - initial dial and reconnect share one path).
+// listener isn't up yet - initial dial and reconnect share one path). The wait
+// doubles with every attempt until the peer sends something valid: each attempt
+// is a full handshake for both sides.
 constexpr int kRedialBackoffMs = 50;
+constexpr int kMaxRedialBackoffMs = 2000;
 
 // How long to keep flushing after committing, so our final precommits reach a
 // peer that is still one vote short before we tear the sockets down.
@@ -201,7 +214,8 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
   }
 
   int listener = make_listener(listen_port);
-  if (listener < 0) return false;
+  if (listener < 0)
+    throw std::runtime_error("tcp: cannot listen on port " + std::to_string(listen_port));
 
   std::map<std::uint32_t, int> fd_by_peer;  // ready validator id -> socket
   std::unordered_map<int, Conn> conns;      // socket -> connection state
@@ -212,6 +226,12 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
   // dialer connection just re-enters the map with a backoff.
   std::map<std::uint32_t, PeerAddr> dial_targets;
   std::map<std::uint32_t, std::int64_t> redial_at;
+  std::map<std::uint32_t, int> redial_wait;
+  auto redial_later = [&](std::uint32_t peer) {
+    int& wait = redial_wait.try_emplace(peer, kRedialBackoffMs).first->second;
+    redial_at[peer] = now_ms(start) + wait;
+    wait = std::min(wait * 2, kMaxRedialBackoffMs);
+  };
   for (const auto& p : peers) {
     if (p.id > node.id()) {
       dial_targets[p.id] = p;
@@ -250,8 +270,7 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
     }
     // A link we dial is re-dialed with backoff; an accepted link waits for the
     // remote dialer to come back.
-    if (c.dialer && dial_targets.count(c.peer_id))
-      redial_at[c.peer_id] = now_ms(start) + kRedialBackoffMs;
+    if (c.dialer && dial_targets.count(c.peer_id)) redial_later(c.peer_id);
   };
 
   auto reap = [&] {
@@ -311,7 +330,7 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
   auto dial_peer = [&](const PeerAddr& p) {
     int fd = dial_once(p.host, p.port);
     if (fd < 0) {
-      redial_at[p.id] = now_ms(start) + kRedialBackoffMs;
+      redial_later(p.id);
       return;
     }
     // Clear the schedule BEFORE queueing: if the very first flush fails, drop()
@@ -373,7 +392,7 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
       const int fd = it->second;
       send_payload(fd, conns.at(fd), r.message);
     }
-    for (const auto& t : out.timeouts) timers.push_back({now_ms(start) + kTimeoutMs, t.step, t.round});
+    for (const auto& t : out.timeouts) timers.push_back({now_ms(start) + timeout_ms(t.round), t.step, t.round});
   };
 
   while (now_ms(start) <= deadline_ms) {
@@ -608,7 +627,10 @@ bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,
 
     // Deliver received frames (a proposal that raced ahead of our StartRound was
     // buffered, so it is processed here, after start(), not before).
-    for (auto& [from, payload] : pending) dispatch(node.on_gossip(from, payload));
+    for (auto& [from, payload] : pending) {
+      redial_wait.erase(from);
+      dispatch(node.on_gossip(from, payload));
+    }
     pending.clear();
 
     // Fire due timeouts (drop the ones we fire).

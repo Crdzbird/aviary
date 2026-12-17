@@ -22,7 +22,8 @@ class FileStore {
   /// Persist under [dir] (created on first write if absent).
   explicit FileStore(std::filesystem::path dir) : dir_(std::move(dir)) {}
 
-  /// Atomically write [bytes] under [key] (temp file + rename). Throws on I/O error.
+  /// Atomically write [bytes] under [key] (temp file + rename), and flush them
+  /// to the disk before returning. Throws on I/O error.
   void put(const std::string& key, codec::ByteView bytes) const;
 
   /// Read the value for [key], or nullopt if absent.

@@ -1,6 +1,7 @@
-#include <map>
 #include "aviary/merkle.hpp"
 
+#include <algorithm>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -140,42 +141,74 @@ Proof MerkleIndex::proof(std::uint32_t index) const {
 }
 
 Hash MerkleIndex::root_with_updates(const std::map<std::size_t, Hash>& changes) const {
-  if (levels_.empty() || levels_.front().empty()) {
-    return crypto::hash_tagged(crypto::Domain::kNode, {});
-  }
+  return root_with_updates(Updates(changes.begin(), changes.end()));
+}
+
+Hash MerkleIndex::root_with_updates(const Updates& changes) const {
+  if (leaf_count() == 0) return crypto::hash_tagged(crypto::Domain::kNode, {});
   if (changes.empty()) return levels_.back().front();
-
-  // Sparse overlay of recomputed nodes, keyed by (level, index). Every read
-  // falls back to the cached level when a node was not recomputed, so only the
-  // O(K-log N) nodes on the changed leaves' root-paths are ever hashed.
-  std::map<std::pair<std::size_t, std::size_t>, Hash> ov;
-  std::set<std::size_t> dirty;
-  for (const auto& [i, h] : changes) {
-    if (i >= levels_.front().size()) {
-      throw std::out_of_range("MerkleIndex::root_with_updates: index out of range");
-    }
-    ov[{0, i}] = h;
-    dirty.insert(i);
+  if (changes.back().first >= leaf_count()) {
+    throw std::out_of_range("MerkleIndex::root_with_updates: index out of range");
   }
-
+  Updates dirty = changes;
   for (std::size_t L = 0; L + 1 < levels_.size(); ++L) {
-    const auto& level = levels_[L];
-    std::set<std::size_t> parents;
-    for (std::size_t i : dirty) parents.insert(i / 2);
-    for (std::size_t p : parents) {
-      auto at = [&](std::size_t idx) -> const Hash& {
-        auto it = ov.find({L, idx});
-        return it != ov.end() ? it->second : level[idx];
-      };
-      const std::size_t l = 2 * p, r = 2 * p + 1;
-      ov[{L + 1, p}] =
-          (r < level.size()) ? crypto::hash_node(at(l), at(r)) : at(l);  // lone carry-up
+    const std::vector<Hash>& level = levels_[L];
+    std::size_t parents = 0;
+    for (std::size_t i = 0; i < dirty.size(); ++parents) {
+      const auto [index, hash] = dirty[i++];
+      const std::size_t parent = index / 2;
+      if (index % 2 == 1) {
+        dirty[parents] = {parent, crypto::hash_node(level[index - 1], hash)};
+        continue;
+      }
+      const std::size_t right = index + 1;
+      if (right >= level.size()) {
+        dirty[parents] = {parent, hash};
+        continue;
+      }
+      const bool both = i < dirty.size() && dirty[i].first == right;
+      const Hash sibling = both ? dirty[i++].second : level[right];
+      dirty[parents] = {parent, crypto::hash_node(hash, sibling)};
     }
-    dirty = std::move(parents);
+    dirty.resize(parents);
   }
+  return dirty.front().second;
+}
 
-  auto it = ov.find({levels_.size() - 1, 0});
-  return it != ov.end() ? it->second : levels_.back().front();
+void MerkleIndex::append_leaves(std::size_t begin, std::size_t end, std::vector<Hash>& out) const {
+  if (begin == end) return;
+  const std::vector<Hash>& leaves = levels_.front();
+  out.insert(out.end(), leaves.begin() + static_cast<std::ptrdiff_t>(begin),
+             leaves.begin() + static_cast<std::ptrdiff_t>(end));
+}
+
+MerkleIndex MerkleIndex::derive(const MerkleIndex& base, std::vector<Hash> leaves,
+                                const std::vector<std::size_t>& rewritten, std::size_t stable) {
+  MerkleIndex tree;
+  if (leaves.empty()) return tree;
+  const auto node = [](const std::vector<Hash>& below, std::size_t i) {
+    const std::size_t left = 2 * i;
+    return left + 1 < below.size() ? crypto::hash_node(below[left], below[left + 1]) : below[left];
+  };
+  std::vector<std::size_t> dirty = rewritten;
+  tree.levels_.push_back(std::move(leaves));
+  while (tree.levels_.back().size() > 1) {
+    const std::vector<Hash>& below = tree.levels_.back();
+    stable /= 2;
+    std::vector<Hash> level;
+    level.reserve((below.size() + 1) / 2);
+    if (stable > 0) {
+      const std::vector<Hash>& known = base.levels_[tree.levels_.size()];
+      level.insert(level.end(), known.begin(), known.begin() + static_cast<std::ptrdiff_t>(stable));
+    }
+    for (std::size_t i = stable; 2 * i < below.size(); ++i) level.push_back(node(below, i));
+    for (std::size_t& i : dirty) i /= 2;
+    dirty.erase(std::unique(dirty.begin(), dirty.end()), dirty.end());
+    while (!dirty.empty() && dirty.back() >= stable) dirty.pop_back();
+    for (std::size_t i : dirty) level[i] = node(below, i);
+    tree.levels_.push_back(std::move(level));
+  }
+  return tree;
 }
 
 // -- AppendTree -----------------------------------------------------------------

@@ -19,6 +19,8 @@
 /// certificate signature without needing proof-of-possession.
 namespace aviary::consensus {
 
+class CommitVerifier;
+
 using crypto::Hash;
 
 struct Validator {
@@ -113,6 +115,10 @@ std::optional<CommitCertificate> aggregate_commit(
 CommitError verify_commit(std::uint64_t chain_id, const ValidatorSet& vset,
                           const CommitCertificate& cert);
 
+/// The part of verify_commit that needs no cryptography: the signers are
+/// ascending members of [vset] and hold a quorum of its power.
+CommitError check_signers(const ValidatorSet& vset, const CommitCertificate& cert);
+
 // -- Consensus header payload (S4) -------------------------------------------
 //
 // What the BFT engine stores in BlockHeader::consensus_data (opaque to the
@@ -147,6 +153,11 @@ CommitError validate_consensus_data(std::uint64_t chain_id, const ValidatorSet& 
 /// they differ exactly for the block after a validator-set change. Also checks
 /// that an announced next set is well-formed. Never throws.
 CommitError validate_consensus_data(std::uint64_t chain_id, const ValidatorSet& current,
+                                    const ValidatorSet& certifying, const BlockHeader& h,
+                                    const Hash& parent_hash);
+
+/// The same, verifying the last commit through [verifier].
+CommitError validate_consensus_data(CommitVerifier& verifier, const ValidatorSet& current,
                                     const ValidatorSet& certifying, const BlockHeader& h,
                                     const Hash& parent_hash);
 

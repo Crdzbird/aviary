@@ -106,7 +106,7 @@ void BftEngine::restore_consensus_state(codec::ByteView state) {
     const Hash expected = announced ? announced->hash() : certifying.hash();
     if (current.hash() != expected)
       throw std::invalid_argument("bft: set in force does not follow from the tip header");
-    if (CommitError ce = verify_commit(ledger_->spec().chain_id, certifying, *cert); !ce.ok)
+    if (CommitError ce = verifier_.verify(certifying, *cert); !ce.ok)
       throw std::invalid_argument("bft: tip certificate rejected: " + ce.error);
   }
 
@@ -132,8 +132,10 @@ Vote BftEngine::precommit(const Block& b, std::uint32_t validator_index,
 
 std::optional<CommitCertificate> BftEngine::try_commit(
     const Block& b, const std::vector<Vote>& votes, std::uint32_t round) const {
-  return aggregate_commit(ledger_->spec().chain_id, vset_, b.header.height, round,
-                          block_id(b), votes);
+  std::optional<CommitCertificate> cert =
+      aggregate_commit(ledger_->spec().chain_id, vset_, b.header.height, round, block_id(b), votes);
+  if (cert) verifier_.trust(vset_, *cert);
+  return cert;
 }
 
 CommitError BftEngine::check_finalization(const Block& b,
@@ -146,12 +148,12 @@ CommitError BftEngine::check_finalization(const Block& b,
   }
   // The block must bind to this validator set and carry a valid last commit for
   // its parent (self-certifying history + anti validator-set-swap).
-  if (CommitError ce = validate_consensus_data(ledger_->spec().chain_id, vset_, prev_vset_,
+  if (CommitError ce = validate_consensus_data(verifier_, vset_, prev_vset_,
                                                b.header, b.header.parent_hash);
       !ce.ok) {
     return ce;
   }
-  return verify_commit(ledger_->spec().chain_id, vset_, cert);
+  return verifier_.verify(vset_, cert);
 }
 
 BlockError BftEngine::finalize(const Block& b, const CommitCertificate& cert) {

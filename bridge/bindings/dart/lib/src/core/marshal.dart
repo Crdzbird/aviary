@@ -1,31 +1,5 @@
 part of '../aviary_native.dart';
 
-/// Copies [inputs] into one native block for [body], then wipes and frees
-/// it: one allocation per call, and secret inputs such as keys do not linger
-/// in freed memory. An empty input still gets a valid, zeroed byte.
-R _scoped<R>(List<Uint8List> inputs, R Function(List<Pointer<Uint8>>) body) {
-  var total = 0;
-  for (final d in inputs) {
-    total += d.isEmpty ? 1 : d.length;
-  }
-  final size = total == 0 ? 1 : total;
-  final block = malloc<Uint8>(size);
-  final view = block.asTypedList(size)..fillRange(0, size, 0);
-  final ptrs = <Pointer<Uint8>>[];
-  var at = 0;
-  for (final d in inputs) {
-    ptrs.add(block + at);
-    view.setAll(at, d);
-    at += d.isEmpty ? 1 : d.length;
-  }
-  try {
-    return body(ptrs);
-  } finally {
-    view.fillRange(0, size, 0);
-    malloc.free(block);
-  }
-}
-
 R _withUtf8<R>(String s, R Function(Pointer<Utf8>) body) {
   final p = s.toNativeUtf8();
   try {

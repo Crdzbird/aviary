@@ -1,10 +1,11 @@
 #pragma once
 
+#include <compare>
 #include <cstdint>
-#include <map>
 #include <memory>
 
 #include "aviary/codec.hpp"
+#include "aviary/committed_map.hpp"
 #include "aviary/proofs.hpp"
 #include "aviary/state.hpp"
 
@@ -56,12 +57,14 @@ class RecordStateMachine : public StateMachine {
   const Record* record(const Hash& key) const;
   /// The next nonce [address] must use.
   std::uint64_t nonce(const Hash& address) const;
-  std::size_t size() const { return records_.size(); }
+  std::size_t size() const { return records_; }
 
   StateModel model() const override { return StateModel::kRecord; }
   Hash state_root() const override;
   ValidationResult validate(const Transaction& tx) const override;
   void apply(const Transaction& tx) override;
+  std::optional<std::uint64_t> sequence(const Transaction& tx) const override;
+  std::optional<std::uint64_t> next_sequence(const Hash& address) const override;
   std::unique_ptr<StateMachine> clone() const override;
   Bytes serialize() const override;
   static std::unique_ptr<RecordStateMachine> deserialize(codec::ByteView bytes);
@@ -77,10 +80,26 @@ class RecordStateMachine : public StateMachine {
   static RecordLeaf decode_record_leaf(const Bytes& preimage);
 
  private:
-  std::map<Hash, Record> records_;
-  std::map<Hash, std::uint64_t> nonces_;
+  /// Records come before the nonces of their authors in the committed order.
+  enum class Kind : std::uint8_t { kRecord = 1, kNonce = 2 };
+  struct Slot {
+    Kind kind = Kind::kRecord;
+    Hash id{};
+    auto operator<=>(const Slot&) const = default;
+  };
+  /// A record, shared by every copy of the state that holds it, or a nonce.
+  struct Content {
+    std::shared_ptr<const Record> record;
+    std::uint64_t nonce = 0;
+  };
+  struct Leaf {
+    static Bytes preimage(const Slot& slot, const Content& content);
+  };
 
-  std::vector<Bytes> leaf_preimages() const;
+  void store(const Hash& key, Record record);
+
+  CommittedMap<Slot, Content, Leaf> slots_;
+  std::size_t records_ = 0;
 };
 
 }  // namespace aviary

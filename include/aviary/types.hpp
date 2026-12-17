@@ -65,6 +65,8 @@ struct Transaction {
   Bytes signing_bytes() const;
   /// Full canonical encoding (includes [signature]).
   Bytes encode() const;
+  /// encode().size(), without encoding.
+  std::size_t encoded_size() const;
   static Transaction decode(codec::CodecReader& r);
   static Transaction decode_all(codec::ByteView bytes);
 

@@ -100,12 +100,13 @@ struct ChaosConfig {
 /// by [peers], then run the reactor until the node commits or [deadline_ms]
 /// elapses. If [secure] is non-null, the channel is encrypted + mutually
 /// authenticated (see [SecureConfig]); otherwise it is plaintext. Blocking - run
-/// one per thread. Returns true iff the node committed.
+/// one per thread. Returns true iff the node committed. Throws
+/// std::runtime_error when [listen_port] cannot be opened.
 ///
 /// Lifecycle: sockets are non-blocking; sends go through bounded per-connection
 /// outbound queues flushed on POLLOUT (a peer that stops reading past the cap is
 /// disconnected, not allowed to wedge the reactor). A dropped connection to a
-/// peer this node dials is automatically re-dialed with backoff - the handshake
+/// peer this node dials is automatically re-dialed, waiting longer each time - the handshake
 /// (id hello / secure session) reruns on the fresh socket. Messages lost on the
 /// dead link are NOT replayed; consensus recovers via its own round changes.
 bool run_tcp_bft_node(NetworkedNode& node, std::uint16_t listen_port,

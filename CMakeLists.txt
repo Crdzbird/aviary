@@ -175,6 +175,7 @@ add_library(aviary_core STATIC
   src/core/fork_choice.cpp
   src/storage/file_store.cpp
   src/storage/kvstore.cpp
+  src/consensus/commit_verifier.cpp
   src/consensus/consensus.cpp
   src/consensus/bft_engine.cpp
   src/consensus/round_state.cpp
@@ -400,6 +401,8 @@ aviary_add_test(test_bridge tests/test_bridge.cpp)
 aviary_add_test(test_demo_node tests/test_demo_node.cpp)
 aviary_add_test(test_hybrid_sig tests/test_hybrid_sig.cpp)
 aviary_add_test(test_state_incremental tests/test_state_incremental.cpp)
+aviary_add_test(test_committed_map tests/test_committed_map.cpp)
+aviary_add_test(test_reused_work tests/test_reused_work.cpp)
 aviary_add_test(test_consensus_hardening tests/test_consensus_hardening.cpp)
 aviary_add_test(test_keyring tests/test_keyring.cpp)
 aviary_add_test(test_round_state tests/test_round_state.cpp)

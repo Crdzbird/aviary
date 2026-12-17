@@ -5,6 +5,8 @@
 #include <fstream>
 #include <stdexcept>
 
+#include "durable.hpp"
+
 namespace aviary::storage {
 
 namespace {
@@ -27,12 +29,15 @@ void FileStore::put(const std::string& key, codec::ByteView bytes) const {
     out.flush();
     if (!out) throw std::runtime_error("storage: write failed for " + key);
   }
-  // Atomic replace: a crash before this leaves the old value intact.
+  // Atomic replace: a crash before this leaves the old value intact, and one
+  // after it finds the new value whole.
+  sync_file(tmp);
   std::filesystem::rename(tmp, final, ec);
   if (ec) {
     std::filesystem::remove(tmp);
     throw std::runtime_error("storage: rename failed for " + key + ": " + ec.message());
   }
+  sync_directory(dir_);
 }
 
 std::optional<Bytes> FileStore::get(const std::string& key) const {

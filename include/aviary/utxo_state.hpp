@@ -3,12 +3,14 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
 #include "aviary/codec.hpp"
-#include "aviary/merkle.hpp"
+#include "aviary/committed_map.hpp"
 #include "aviary/proofs.hpp"
+#include "aviary/signature_cache.hpp"
 #include "aviary/state.hpp"
 
 namespace aviary {
@@ -25,13 +27,8 @@ namespace aviary {
 /// a minimum via [flat_fee]; 0 (the default) requires exact value conservation,
 /// byte-identical to a chain with no fee concept.
 ///
-/// **Commitment performance (copy-on-write).** Like the account model, the
-/// committed UTXO set and its cached Merkle tree live in an immutable, shared
-/// `Snapshot`; a block's spends/creations accumulate in a small `overlay_` (a
-/// tombstone marks a spent outpoint). So `clone()` - done once per block to
-/// apply it atomically - shares the snapshot and copies only the overlay
-/// (O(changed)), not the whole UTXO set. The committed root is byte-identical to
-/// `merkle::compute_root` over the sorted leaves.
+/// The unspent outputs live in a CommittedMap, so copying the state once per
+/// block costs only the outputs created and spent since the last commitment.
 ///
 /// Body layout (canonical): `list<Outpoint> inputs || list<Output> outputs`,
 /// where `Outpoint = fixed32 txid || u32 index` and `Output = fixed32 owner || u128 amount`.
@@ -76,9 +73,9 @@ class UtxoStateMachine : public StateMachine {
   /// outpoint, so tests/genesis can later spend it.
   Outpoint add_genesis_utxo(const Output& output);
 
-  bool has(const Outpoint& op) const { return lookup(op) != nullptr; }
+  bool has(const Outpoint& op) const { return outputs_.find(op) != nullptr; }
   Output get(const Outpoint& op) const;
-  std::size_t utxo_count() const;
+  std::size_t utxo_count() const { return outputs_.size(); }
 
   StateModel model() const override { return StateModel::kUtxo; }
   Hash state_root() const override;
@@ -96,26 +93,27 @@ class UtxoStateMachine : public StateMachine {
   StateProof prove_outpoint(const Outpoint& op) const;
 
  private:
-  // Immutable, shareable committed baseline: the UTXO set (outpoint-sorted), the
-  // same outpoints in leaf order, and the cached Merkle tree over their leaves.
-  struct Snapshot {
-    std::map<Outpoint, Output> utxos;
-    std::vector<Outpoint> sorted_ops;
-    merkle::MerkleIndex tree;
+  struct Leaf {
+    static Bytes preimage(const Outpoint& outpoint, const Output& output);
   };
 
-  // Committed baseline (shared) plus uncommitted changes: a present Output is a
-  // created/updated UTXO, std::nullopt is a tombstone for a spent one. Mutable so
-  // the const commitment path can materialise a fresh snapshot (logical
-  // constness). Single-threaded, like the rest of the node.
-  mutable std::shared_ptr<const Snapshot> base_;
-  mutable std::map<Outpoint, std::optional<Output>> overlay_;
+  /// Transactions whose witness signatures all verified: admission, building
+  /// and validating a block each check them, every time on another copy of the
+  /// state. Copies share it and may be on different threads, hence the lock.
+  class WitnessCache {
+   public:
+    bool contains(const Hash& leaf) const;
+    void add(const Hash& leaf);
+
+   private:
+    mutable std::mutex mutex_;
+    VerifiedSet verified_;
+  };
+
+  CommittedMap<Outpoint, Output, Leaf> outputs_;
+  std::shared_ptr<WitnessCache> witnesses_ = std::make_shared<WitnessCache>();
   codec::u128 flat_fee_ = 0;
   std::uint64_t genesis_counter_ = 0;
-
-  const Output* lookup(const Outpoint& op) const;  // overlay-then-base, nullptr if absent
-  void seal() const;                               // fold overlay -> new base_
-  std::map<Outpoint, Output> merged() const;       // base with overlay applied
 };
 
 }  // namespace aviary

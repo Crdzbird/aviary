@@ -9,23 +9,17 @@
 
 namespace aviary {
 
-/// Transactions whose signature already verified, keyed by the transaction's
-/// tx root leaf (`tx_leaf_hash`), which commits to its whole encoding: author,
-/// scheme, chain id, body and signature. Verification is a pure function of
-/// that encoding, so a hit stands in for verifying again and can never change
-/// a result; a cache miss only costs the verification it saves. Bounded, the
-/// oldest entry evicted first. Single threaded, like the node.
-class SignatureCache {
+/// A bounded set of transactions something was proved about, each named by its
+/// tx root leaf (`tx_leaf_hash`), which commits to its whole encoding. The
+/// oldest entry is evicted first. Single threaded.
+class VerifiedSet {
  public:
   static constexpr std::size_t kDefaultCapacity = 8192;
 
-  explicit SignatureCache(std::size_t capacity = kDefaultCapacity);
-
-  /// verify_transaction_signature(tx), skipped when [leaf] is cached; a pass
-  /// is remembered. [leaf] must be tx_leaf_hash(tx).
-  bool verify(const Transaction& tx, const crypto::Hash& leaf);
+  explicit VerifiedSet(std::size_t capacity = kDefaultCapacity);
 
   bool contains(const crypto::Hash& leaf) const { return set_.count(leaf) != 0; }
+  void add(const crypto::Hash& leaf);
   std::size_t size() const { return order_.size(); }
   std::size_t capacity() const { return capacity_; }
 
@@ -38,4 +32,26 @@ class SignatureCache {
   std::deque<crypto::Hash> order_;
 };
 
-}
+/// Transactions whose signature already verified. Verification is a pure
+/// function of the encoding a leaf commits to (author, scheme, chain id, body
+/// and signature), so a hit stands in for verifying again and can never change
+/// a result; a miss only costs the verification it saves.
+class SignatureCache {
+ public:
+  static constexpr std::size_t kDefaultCapacity = VerifiedSet::kDefaultCapacity;
+
+  explicit SignatureCache(std::size_t capacity = kDefaultCapacity) : verified_(capacity) {}
+
+  /// verify_transaction_signature(tx), skipped when [leaf] is cached; a pass
+  /// is remembered. [leaf] must be tx_leaf_hash(tx).
+  bool verify(const Transaction& tx, const crypto::Hash& leaf);
+
+  bool contains(const crypto::Hash& leaf) const { return verified_.contains(leaf); }
+  std::size_t size() const { return verified_.size(); }
+  std::size_t capacity() const { return verified_.capacity(); }
+
+ private:
+  VerifiedSet verified_;
+};
+
+}  // namespace aviary

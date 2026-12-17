@@ -1,6 +1,8 @@
 #include <optional>
 #include "aviary/consensus.hpp"
 
+#include "aviary/commit_verifier.hpp"
+
 #include <algorithm>
 #include <map>
 #include <set>
@@ -175,15 +177,9 @@ std::optional<CommitCertificate> aggregate_commit(
   return cert;
 }
 
-CommitError verify_commit(std::uint64_t chain_id, const ValidatorSet& vset,
-                          const CommitCertificate& cert) {
+CommitError check_signers(const ValidatorSet& vset, const CommitCertificate& cert) {
   if (cert.signers.empty()) return CommitError::failure("no signers");
-
-  // Signers must be strictly ascending (-> unique) and in range.
   std::uint64_t power = 0;
-  std::vector<Bytes> msgs, pks;
-  msgs.reserve(cert.signers.size());
-  pks.reserve(cert.signers.size());
   for (std::size_t i = 0; i < cert.signers.size(); ++i) {
     const std::uint32_t idx = cert.signers[i];
     if (i > 0 && idx <= cert.signers[i - 1]) {
@@ -191,13 +187,21 @@ CommitError verify_commit(std::uint64_t chain_id, const ValidatorSet& vset,
     }
     if (idx >= vset.size()) return CommitError::failure("signer index out of range");
     power += vset.at(idx).power;
-    msgs.push_back(vote_signing_bytes(chain_id, cert.height, cert.round,
-                                      cert.block_id, idx));
+  }
+  if (power < vset.quorum()) return CommitError::failure("below quorum power");
+  return CommitError::success();
+}
+
+CommitError verify_commit(std::uint64_t chain_id, const ValidatorSet& vset,
+                          const CommitCertificate& cert) {
+  if (CommitError e = check_signers(vset, cert); !e.ok) return e;
+  std::vector<Bytes> msgs, pks;
+  msgs.reserve(cert.signers.size());
+  pks.reserve(cert.signers.size());
+  for (const std::uint32_t idx : cert.signers) {
+    msgs.push_back(vote_signing_bytes(chain_id, cert.height, cert.round, cert.block_id, idx));
     pks.push_back(vset.at(idx).bls_pubkey);
   }
-
-  if (power < vset.quorum()) return CommitError::failure("below quorum power");
-
   if (!crypto::bls_aggregate_verify(msgs, pks, view(cert.agg_signature))) {
     return CommitError::failure("invalid aggregate signature");
   }
@@ -264,6 +268,13 @@ CommitError validate_consensus_data(std::uint64_t chain_id, const ValidatorSet& 
 CommitError validate_consensus_data(std::uint64_t chain_id, const ValidatorSet& current,
                                     const ValidatorSet& certifying, const BlockHeader& h,
                                     const Hash& parent_hash) {
+  CommitVerifier verifier(chain_id);
+  return validate_consensus_data(verifier, current, certifying, h, parent_hash);
+}
+
+CommitError validate_consensus_data(CommitVerifier& verifier, const ValidatorSet& current,
+                                    const ValidatorSet& certifying, const BlockHeader& h,
+                                    const Hash& parent_hash) {
   ConsensusData cd;
   try {
     cd = ConsensusData::decode_all(view(h.consensus_data));
@@ -280,7 +291,6 @@ CommitError validate_consensus_data(std::uint64_t chain_id, const ValidatorSet& 
       return CommitError::failure(std::string("invalid next validator set: ") + e.what());
     }
   }
-  const ValidatorSet& vset = certifying;  // verifies the parent's commit
   // The first block after genesis (height 1) has no finalized parent to certify.
   if (h.height <= 1) {
     if (cd.last_commit) return CommitError::failure("first block must not carry a last commit");
@@ -292,7 +302,7 @@ CommitError validate_consensus_data(std::uint64_t chain_id, const ValidatorSet& 
   if (lc.block_id != parent_hash) {
     return CommitError::failure("last commit does not certify the parent");
   }
-  return verify_commit(chain_id, vset, lc);
+  return verifier.verify(certifying, lc);
 }
 
 // -- Equivocation evidence (S4) ----------------------------------------------

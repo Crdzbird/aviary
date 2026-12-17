@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -88,7 +89,7 @@ class NetworkedNode {
   /// Tendermint can't even change rounds without 2f+1 crossing the cut. The
   /// receiver's dedup makes replay idempotent. Holds one height's messages, and
   /// at most kMaxReplayBytes of them: past that the oldest are forgotten.
-  const std::vector<Bytes>& replay_log() const { return replay_; }
+  const std::deque<SharedBytes>& replay_log() const { return replay_; }
   static constexpr std::size_t kMaxReplayBytes = 64u << 20;
   /// Chain events (block_finalized per committed height) as a JSON array,
   /// emptying the buffer.
@@ -106,8 +107,8 @@ class NetworkedNode {
   std::unique_ptr<Ledger> ledger_;
   consensus::RoundDriver driver_;
   GossipOverlay gossip_;
-  void remember(const Bytes& payload);
-  std::vector<Bytes> replay_;  // unique consensus payloads this height (catch-up)
+  void remember(const SharedBytes& payload);
+  std::deque<SharedBytes> replay_;  // unique consensus payloads this height (catch-up)
   std::size_t replay_bytes_ = 0;
   void report_progress();
   observe::EventBus bus_;

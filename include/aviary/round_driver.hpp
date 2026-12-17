@@ -6,6 +6,7 @@
 #include <tuple>
 #include <vector>
 
+#include "aviary/commit_verifier.hpp"
 #include "aviary/consensus.hpp"
 #include "aviary/ledger.hpp"
 #include "aviary/round_state.hpp"
@@ -87,6 +88,9 @@ class RoundDriver {
   Output start();
   /// Ingest a peer's consensus message (verifies signatures; drops bad ones).
   Output deliver(const wire::ConsensusMsg& msg);
+  /// Ingest a message this driver broadcast itself, whose signature it made.
+  /// Never call it with anything that came from a peer.
+  Output deliver_own(const wire::ConsensusMsg& msg);
   /// Fire a previously-armed timeout.
   Output on_timeout(Step step, std::uint32_t round);
 
@@ -115,9 +119,11 @@ class RoundDriver {
   bool applicable(const Hash& block_id);
   bool check_applicable(const Hash& block_id);   // do we hold a block the ledger + consensus rules accept (what we FOLLOW)
   void commit(std::uint32_t round, const Value& value);
-  Output judge(const wire::ConsensusMsg& msg);   // deliver() for a message of this height
+  enum class Origin : std::uint8_t { kPeer, kSelf };
+  Output deliver_from(Origin origin, const wire::ConsensusMsg& msg);
+  Output judge(Origin origin, const wire::ConsensusMsg& msg);   // deliver() for a message of this height
   Output accept_proposal(const wire::ConsensusMsg& msg);
-  Output accept_vote(const wire::ConsensusMsg& msg);
+  Output accept_vote(Origin origin, const wire::ConsensusMsg& msg);
   bool hold_block(const Hash& id, Block block, std::size_t encoded_size);
   bool release_one_block();   // drops the oldest received block no one relies on
 
@@ -134,6 +140,7 @@ class RoundDriver {
   // The certificate that finalized the parent - embedded as this height's block's
   // LastCommit. Absent for the first block after genesis.
   std::optional<CommitCertificate> last_commit_;
+  CommitVerifier verifier_;
   std::map<Hash, Block> blocks_;  // block id -> block (self-produced or from a proposal)
   struct HeldBlock {
     Hash id;
