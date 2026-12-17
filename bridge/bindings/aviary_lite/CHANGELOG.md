@@ -17,8 +17,8 @@
 - iOS and macOS: the engine is a dynamic framework embedded in the app. The
   static archive earlier versions shipped was dropped by the linker, so an app
   could not find the engine.
-- The Android library shrinks from 7.1 to 3.4 MB on arm64 and from 8.7 to
-  4.6 MB on x86_64, and 32-bit ARM phones are supported (2.6 MB).
+- The Android library shrinks from 7.1 to 3.5 MB on arm64 and from 8.7 to
+  4.7 MB on x86_64, and 32-bit ARM phones are supported (2.6 MB).
 - The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL
   3.5.10, liboqs 0.17.0, libsecp256k1 0.8.0, blst 0.3.17). Data sealed and
   signatures made by 1.1.1 still open and verify.
