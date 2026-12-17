@@ -338,7 +338,8 @@ class ConsensusEngine {
   it does not fork.
 - **Signatures:** validator votes are **BLS12-381**, **aggregated** into a single
   commit certificate (`bls_aggregate` - section 3.1) -> O(1)-ish certificate verification
-  and compact headers.
+  and compact headers. Each kind of message is signed under its own domain tag:
+  precommit 0x01, prevote 0x04, proposal 0x05. A certificate holds precommits only.
 - **Validator-set changes** via governance/staking txs take effect at a pinned
   height with an overlap/anti-downgrade rule.
 

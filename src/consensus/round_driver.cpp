@@ -97,6 +97,9 @@ RoundDriver::Output RoundDriver::run(const std::vector<Action>& actions) {
           c.block_id = *a.value;
           if (auto it = blocks_.find(*a.value); it != blocks_.end()) c.block = it->second.encode();
         }
+        const Bytes signing =
+            proposal_signing_bytes(chain_id_, height_, a.round, c.block_id, a.valid_round, me_);
+        c.signature = crypto::bls_sign(view(signing), view(bls_.secret_key));
         out.broadcasts.push_back(wire::make(c));
         break;
       }
@@ -111,8 +114,7 @@ RoundDriver::Output RoundDriver::run(const std::vector<Action>& actions) {
         c.sender = me_;
         c.has_value = a.value.has_value();
         c.block_id = bid;
-        // Sign the vote with our BLS key over the canonical vote bytes (index-bound).
-        const Bytes signing = vote_signing_bytes(chain_id_, height_, a.round, bid, me_);
+        const Bytes signing = vote_bytes(c);
         c.signature = crypto::bls_sign(view(signing), view(bls_.secret_key));
         out.broadcasts.push_back(wire::make(c));
         break;
@@ -161,20 +163,37 @@ RoundDriver::Output RoundDriver::judge(Origin origin, const wire::ConsensusMsg& 
   if (msg.sender >= vset_.size()) return dropped();
   if (msg.round > sm_.round() && msg.round - sm_.round() > limits_.rounds_ahead) return dropped();
   switch (msg.kind) {
-    case 0: return accept_proposal(msg);
+    case 0: return accept_proposal(origin, msg);
     case 1:
     case 2: return accept_vote(origin, msg);
     default: return dropped();
   }
 }
 
-RoundDriver::Output RoundDriver::accept_proposal(const wire::ConsensusMsg& msg) {
+Bytes RoundDriver::vote_bytes(const wire::ConsensusMsg& vote) const {
+  const auto signing_bytes = vote.kind == 2 ? vote_signing_bytes : prevote_signing_bytes;
+  return signing_bytes(chain_id_, height_, vote.round, vote.block_id, vote.sender);
+}
+
+bool RoundDriver::signed_by_sender(const wire::ConsensusMsg& msg, const Bytes& signing) const {
+  return crypto::bls_verify(view(signing), view(msg.signature), view(vset_.at(msg.sender).bls_pubkey));
+}
+
+RoundDriver::Output RoundDriver::accept_proposal(Origin origin, const wire::ConsensusMsg& msg) {
   if (msg.sender != msg.round % vset_.size()) return dropped();  // not this round's proposer
   if (!msg.has_value || msg.block.empty()) return dropped();     // an honest proposer always sends the block
+  if (msg.valid_round < -1 || msg.valid_round >= static_cast<std::int64_t>(msg.round)) return dropped();
+  if (sm_.has_proposal(msg.round, msg.block_id, msg.valid_round)) return dropped();
+  // The signature comes first, so that only the proposer can make us decode and
+  // hold a block. It covers the block id, hence the header, hence the body.
+  if (origin == Origin::kPeer &&
+      !signed_by_sender(msg, proposal_signing_bytes(chain_id_, height_, msg.round, msg.block_id,
+                                                    msg.valid_round, msg.sender)))
+    return dropped();
   if (blocks_.count(msg.block_id) == 0) {
     try {
       Block b = Block::decode_all(view(msg.block));
-      if (b.header.hash() != msg.block_id) return dropped();
+      if (b.header.hash() != msg.block_id || !body_matches_header(b)) return dropped();
       if (!hold_block(msg.block_id, std::move(b), msg.block.size())) return dropped();
     } catch (...) {
       return dropped();
@@ -208,13 +227,9 @@ RoundDriver::Output RoundDriver::accept_vote(Origin origin, const wire::Consensu
     auto it = unknown_votes_.find(slot);
     if (it != unknown_votes_.end() && it->second >= limits_.unknown_votes) return dropped();
   }
-  const Hash bid = msg.has_value ? msg.block_id : crypto::zero_hash();
-  const Bytes signing = vote_signing_bytes(chain_id_, height_, msg.round, bid, msg.sender);
-  if (origin == Origin::kPeer &&
-      !crypto::bls_verify(view(signing), view(msg.signature), view(vset_.at(msg.sender).bls_pubkey)))
-    return dropped();
+  if (origin == Origin::kPeer && !signed_by_sender(msg, vote_bytes(msg))) return dropped();
   if (unknown) ++unknown_votes_[slot];
-  if (precommit) precommit_sigs_[msg.round][bid][msg.sender] = msg.signature;
+  if (precommit) precommit_sigs_[msg.round][msg.block_id][msg.sender] = msg.signature;
   return run(sm_.receive(cm));
 }
 
@@ -232,6 +247,7 @@ bool RoundDriver::release_one_block() {
   for (auto it = received_.begin(); it != received_.end(); ++it) {
     if (sm_.relies_on(it->id)) continue;
     blocks_.erase(it->id);
+    sm_.forget(it->id);
     applicable_memo_.erase(it->id);
     received_bytes_ -= it->bytes;
     received_.erase(it);

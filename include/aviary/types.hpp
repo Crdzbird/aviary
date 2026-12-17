@@ -193,6 +193,10 @@ Hash compute_anchor_root(const std::vector<Anchor>& anchors);
 /// zero_hash for none.
 Hash compute_ops_root(const std::vector<SubchainOp>& ops);
 
+/// Whether [block]'s transactions, anchors and registry operations are the ones
+/// its header commits to.
+bool body_matches_header(const Block& block);
+
 /// A transaction's execution result, committed via a block's receipt_root
 /// (version-2 headers). `status` is 1 for success; `fee` is what the tx paid.
 struct Receipt {
