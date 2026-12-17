@@ -47,7 +47,7 @@ one of the two.
 
 ```yaml
 dependencies:
-  aviary: ^1.1.1
+  aviary: ^2.0.0
 ```
 
 Android, iOS, macOS, Linux desktop (x64 and arm64) and Windows desktop

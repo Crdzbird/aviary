@@ -28,8 +28,8 @@ surface with the same names.
 
 | You are writing | Use | Install |
 |---|---|---|
-| A Dart CLI, server or test | `aviary_dart` | `dependencies: aviary_dart: ^1.0.0` |
-| A Flutter app | `aviary` or `aviary_lite` | `dependencies: aviary: ^1.0.0` (both carry the same self-contained engine; Android, iOS, macOS, Linux, Windows) |
+| A Dart CLI, server or test | `aviary_dart` | `dependencies: aviary_dart: ^2.0.0` |
+| A Flutter app | `aviary` or `aviary_lite` | `dependencies: aviary: ^2.0.0` (both carry the same self-contained engine; Android, iOS, macOS, Linux, Windows) |
 | Go | `bridge/bindings/go` | `go get github.com/Crdzbird/aviary/bridge/bindings/go/v2@latest` |
 | Node.js | `aviary-ledger` | `npm install aviary-ledger` (bundles the macOS, Linux and Windows engines) |
 | Swift (iOS, macOS) | Swift package at the repository root | `.package(url: "https://github.com/Crdzbird/aviary", from: "1.0.1")` |

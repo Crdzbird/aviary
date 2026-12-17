@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Breaking:** validators sign their proposals, and sign a prevote and a
   precommit as different messages. A 2.0 validator refuses the messages of a
@@ -14,6 +14,7 @@
 - A node can drop old blocks: `Node.prune(height)`, which never drops the newest.
   Until now a long running node kept every block in memory. A credential gate
   can forget the admissions of past epochs: `CredentialGate.forgetAdmissionsBefore(epoch)`.
+- Windows desktop (x64) is supported.
 - iOS and macOS: the engine is a dynamic framework embedded in the app. The
   static archive earlier versions shipped was dropped by the linker, so an app
   could not find the engine.

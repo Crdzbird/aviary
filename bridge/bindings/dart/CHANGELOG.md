@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **Breaking:** validators sign their proposals, and sign a prevote and a
   precommit as different messages. A 2.0 validator refuses the messages of a

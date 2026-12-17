@@ -47,7 +47,7 @@ already depends on.
 
 ```yaml
 dependencies:
-  aviary_lite: ^1.1.1
+  aviary_lite: ^2.0.0
 ```
 
 Android, iOS, macOS and Linux desktop are supported. The native library is
