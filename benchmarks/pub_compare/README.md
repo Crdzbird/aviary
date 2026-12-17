@@ -10,13 +10,13 @@ them, on the same machine and in the same process.
 
 | Package | Version | Role here | Implementation |
 |---|---|---|---|
-| `crypto` | 3.0.7 | SHA-256 | pure Dart |
-| `hashlib` | 2.4.2 | SHA-256, BLAKE2b-256 | pure Dart |
+| `crypto` | 3.0.8 | SHA-256 | pure Dart |
+| `hashlib` | 4.2.3 | SHA-256, BLAKE2b-256 | pure Dart |
 | `blake3_ffi` | 1.2.5 | BLAKE3 | native, FFI |
 | `ed25519_edwards` | 0.3.2 | Ed25519 | pure Dart |
 | `pinenacl` | 0.6.0 | Ed25519 (TweetNaCl) | pure Dart |
 | `cryptography` | 2.9.0 | Ed25519 (`DartEd25519`) | pure Dart |
-| `pqcrypto` | 0.4.3 | ML-DSA-65 | pure Dart |
+| `pqcrypto` | 0.5.0 | ML-DSA-65 | pure Dart |
 | `dart_merkle_lib` | 1.0.1 | Merkle roots | pure Dart |
 
 `HandLedger` (`lib/hand_ledger.dart`) is the ledger those packages make:
@@ -39,101 +39,88 @@ Left out on purpose:
 
 ## Results
 
-Apple M3 Max, Dart 3.13.5, Aviary 0.1.0 on CipherBird 1.1.1, measured on
-the engine of commit 4f6ba2b. The engine and binding work recorded in
-`docs/PERFORMANCE.md` (one signature check per transaction, cached symbol
-lookups) has made the Aviary rows faster since, and CipherBird 1.1.2 and
-later return digests in plain memory, which removes the cost behind the
-hashing rows below (an engine hash of 32 bytes now takes about 0.2 us); the
-pub.dev rows are unchanged. Each figure is
-the best of five interleaved rounds per contender, so a burst of load
-elsewhere costs one round, not the result. Time per operation; lower is
-better. AOT is what a Flutter release build runs.
+Apple M3 Max, Dart 3.14.2, Aviary 2.0.0 on CipherBird 2.0.3, measured on
+2026-12-17. Each figure is the best of four runs of five interleaved rounds per
+contender, so a burst of load elsewhere costs a round, not the result. Time per
+operation; lower is better. AOT is what a Flutter release build runs.
 
 ### Hashing
 
 | Work | Library | `dart run` (JIT) | `dart build cli` (AOT) |
 |---|---|---|---|
-| Hash 32 B | aviary_dart, BLAKE3 (FFI) | 4.14 us | 4.31 us |
-| Hash 32 B | blake3_ffi, BLAKE3 (FFI) | 0.40 us | 0.32 us |
-| Hash 32 B | hashlib, BLAKE2b-256 | 0.71 us | 0.95 us |
-| Hash 32 B | hashlib, SHA-256 | 1.28 us | 1.43 us |
-| Hash 32 B | crypto, SHA-256 | 0.93 us | 1.17 us |
-| Hash 1 KiB | aviary_dart, BLAKE3 (FFI) | 4.86 us | 6.05 us |
-| Hash 1 KiB | blake3_ffi, BLAKE3 (FFI) | 1.68 us | 1.88 us |
-| Hash 1 KiB | hashlib, BLAKE2b-256 | 5.68 us | 9.13 us |
-| Hash 1 KiB | hashlib, SHA-256 | 12.4 us | 15.0 us |
-| Hash 1 KiB | crypto, SHA-256 | 12.5 us | 13.4 us |
-| Hash 64 KiB | aviary_dart, BLAKE3 (FFI) | 72.6 us | 64.4 us |
-| Hash 64 KiB | blake3_ffi, BLAKE3 (FFI) | 66.5 us | 48.7 us |
-| Hash 64 KiB | hashlib, BLAKE2b-256 | 329.9 us | 529.2 us |
-| Hash 64 KiB | hashlib, SHA-256 | 905.1 us | 1.12 ms |
-| Hash 64 KiB | crypto, SHA-256 | 926.6 us | 910.6 us |
+| Hash 32 B | aviary_dart, BLAKE3 (FFI) | 0.32 us | 0.32 us |
+| Hash 32 B | blake3_ffi, BLAKE3 (FFI) | 0.23 us | 0.21 us |
+| Hash 32 B | hashlib, BLAKE2b-256 | 0.39 us | 0.37 us |
+| Hash 32 B | hashlib, SHA-256 | 0.57 us | 0.59 us |
+| Hash 32 B | crypto, SHA-256 | 0.56 us | 0.42 us |
+| Hash 1 KiB | aviary_dart, BLAKE3 (FFI) | 1.27 us | 1.29 us |
+| Hash 1 KiB | blake3_ffi, BLAKE3 (FFI) | 1.11 us | 1.09 us |
+| Hash 1 KiB | hashlib, BLAKE2b-256 | 1.49 us | 1.49 us |
+| Hash 1 KiB | hashlib, SHA-256 | 7.84 us | 7.60 us |
+| Hash 1 KiB | crypto, SHA-256 | 7.26 us | 5.42 us |
+| Hash 64 KiB | aviary_dart, BLAKE3 (FFI) | 36.0 us | 37.3 us |
+| Hash 64 KiB | blake3_ffi, BLAKE3 (FFI) | 33.7 us | 33.9 us |
+| Hash 64 KiB | hashlib, BLAKE2b-256 | 87.7 us | 86.7 us |
+| Hash 64 KiB | hashlib, SHA-256 | 450.5 us | 442.3 us |
+| Hash 64 KiB | crypto, SHA-256 | 426.5 us | 312.2 us |
 
 ### Ed25519
 
 | Work | Library | `dart run` (JIT) | `dart build cli` (AOT) |
 |---|---|---|---|
-| Ed25519 sign | ed25519_edwards | 328.5 us | 807.8 us |
-| Ed25519 verify | ed25519_edwards | 591.3 us | 1.74 ms |
-| Ed25519 sign | pinenacl | 1.63 ms | 1.16 ms |
-| Ed25519 verify | pinenacl | 2.77 ms | 2.10 ms |
-| Ed25519 sign | cryptography (pure Dart) | 2.69 ms | 2.13 ms |
-| Ed25519 verify | cryptography (pure Dart) | 2.93 ms | 2.26 ms |
-| Ed25519 transfer: sign, verify, admit | aviary_dart (engine) | 92.3 us | 78.7 us |
+| Ed25519 sign | ed25519_edwards | 176.0 us | 499.9 us |
+| Ed25519 verify | ed25519_edwards | 342.9 us | 1.23 ms |
+| Ed25519 sign | pinenacl | 1.00 ms | 791.4 us |
+| Ed25519 verify | pinenacl | 1.94 ms | 1.52 ms |
+| Ed25519 sign | cryptography (pure Dart) | 1.74 ms | 1.51 ms |
+| Ed25519 verify | cryptography (pure Dart) | 1.75 ms | 1.56 ms |
+| Ed25519 transfer: sign, verify, admit | aviary_dart (engine) | 47.3 us | 44.7 us |
 
 ### Post quantum signatures
 
 | Work | Library | `dart run` (JIT) | `dart build cli` (AOT) |
 |---|---|---|---|
-| ML-DSA-65 sign | pqcrypto (pure Dart) | 7.92 ms | 6.21 ms |
-| ML-DSA-65 verify | pqcrypto (pure Dart) | 2.76 ms | 2.31 ms |
-| Hybrid transfer: sign and verify both | ed25519_edwards + pqcrypto | 11.55 ms | 10.47 ms |
-| Hybrid transfer: sign, verify both, admit | aviary_dart (engine) | 793.2 us | 795.7 us |
+| ML-DSA-65 sign | pqcrypto (pure Dart) | 3.76 ms | 3.62 ms |
+| ML-DSA-65 verify | pqcrypto (pure Dart) | 885.4 us | 901.4 us |
+| Hybrid transfer: sign and verify both | ed25519_edwards + pqcrypto | 4.80 ms | 5.82 ms |
+| Hybrid transfer: sign, verify both, admit | aviary_dart (engine) | 192.8 us | 195.9 us |
 
 ### A block of 1,000 transfers
 
 | Work | Library | `dart run` (JIT) | `dart build cli` (AOT) |
 |---|---|---|---|
-| Sign, verify and admit 1,000 transfers | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 953.6 us | 2.64 ms |
-| Produce the block of 1,000 | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 6.60 us | 5.73 us |
-| Admit and finalize, end to end | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 962.2 us | 2.65 ms |
-| Sign, verify and admit 1,000 transfers | aviary_dart (engine, with BFT certificate) | 83.7 us | 87.2 us |
-| Produce the block of 1,000 | aviary_dart (engine, with BFT certificate) | 151.3 us | 173.6 us |
-| Admit and finalize, end to end | aviary_dart (engine, with BFT certificate) | 235.0 us | 260.8 us |
-| Follower: verify and apply received blocks | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 807.0 us | 2.36 ms |
-| Follower: verify and apply received blocks | aviary_dart (engine, with BFT certificate) | 101.9 us | 79.4 us |
+| Sign, verify and admit 1,000 transfers | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 515.6 us | 1.69 ms |
+| Produce the block of 1,000 | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 3.18 us | 3.05 us |
+| Admit and finalize, end to end | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 518.8 us | 1.70 ms |
+| Sign, verify and admit 1,000 transfers | aviary_dart (engine, with BFT certificate) | 46.6 us | 45.2 us |
+| Produce the block of 1,000 | aviary_dart (engine, with BFT certificate) | 5.59 us | 5.70 us |
+| Admit and finalize, end to end | aviary_dart (engine, with BFT certificate) | 52.6 us | 51.1 us |
+| Follower: verify and apply received blocks | hand built: ed25519_edwards + hashlib + dart_merkle_lib | 348.9 us | 1.26 ms |
+| Follower: verify and apply received blocks | aviary_dart (engine, with BFT certificate) | 37.0 us | 36.5 us |
 
 ## Reading the results
 
-- **Ledger work.** Admitting and finalizing a transfer costs 0.26 ms in
-  Aviary and 2.65 ms in the hand built ledger under AOT, about 10 times
-  less, while Aviary also validates each block a second time and certifies
-  it with BLS. A follower that verifies received blocks runs about 30 times
-  faster under AOT. The hand built ledger only wins at producing a block,
-  because it skips that validation and the certificate.
-- **Signatures.** Aviary signs, verifies and admits an Ed25519 transfer
-  faster than the fastest pure Dart package only signs. `ed25519_edwards`
-  stays the fastest pure Dart Ed25519 under AOT but slows about 2.5 times
-  (0.81 ms to sign, 1.74 ms to verify), while `pinenacl` and `cryptography`
-  get about a quarter faster.
-- **Post quantum.** A hybrid Ed25519 + ML-DSA-65 transfer is 13 to 15 times
+- **Ledger work.** Under AOT, admitting and finalizing a transfer costs 51 us
+  in Aviary and 1.70 ms in the hand built ledger, 33 times less, while Aviary
+  also certifies the block with BLS. A follower that verifies the blocks it
+  receives is 35 times faster. The hand built ledger wins at producing a
+  block, 3 us a transfer against 6, because it makes no certificate.
+- **Signatures.** Aviary signs, verifies and admits an Ed25519 transfer in 45
+  to 47 us. The fastest pure Dart package takes 176 us only to sign under JIT,
+  and 500 us under AOT.
+- **Post quantum.** A hybrid Ed25519 + ML-DSA-65 transfer is 25 to 30 times
   cheaper in Aviary than signing and verifying the same pair with
   `ed25519_edwards` and `pqcrypto`.
-- **Hashing is where Aviary loses.** `aviary_dart`'s `hash` takes about
-  4 us for 32 bytes against 0.3 to 1.4 us for every other package. The cost
-  is CipherBird returning each BLAKE3 digest in locked memory: 2.3 of the
-  2.5 us the engine spends per call is the lock and unlock. With plain
-  output the engine call takes 0.22 us (measured with a patched CipherBird);
-  the Dart binding adds its own copies on top, so the Dart figure would land
-  near `blake3_ffi` instead of ten times above it. Hashes inside the engine
-  (block, transaction and state hashing) pay the same cost, so the fix also
-  speeds up the ledger rows above. At 64 KiB the two BLAKE3 packages are
-  within a third of each other and 5 to 23 times ahead of the pure Dart
-  hashes.
+- **Hashing.** `blake3_ffi` is the fastest here: it takes 0.21 us for 32 bytes
+  against 0.32, because Aviary copies inputs through memory it wipes after the
+  call, and it stays about a tenth ahead on larger ones. For 32 bytes the pure
+  Dart hashes are close to both. At 64 KiB the two BLAKE3 packages are 2.3
+  times or more ahead of pure Dart BLAKE2b and 8 to 13 times ahead of SHA-256.
 - **Merkle trees.** `dart_merkle_lib` duplicates the last node of an odd
   level, the construction behind CVE-2012-2459 that lets two different
   transaction lists share a root. Aviary carries a lone node up instead.
+
+Against earlier Aviary releases, see [releases](../releases/README.md).
 
 ## Run it
 

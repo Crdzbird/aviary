@@ -428,7 +428,7 @@ Console demos without Flutter: `dart run bin/node_demo.dart` in
 ## Performance
 
 On a Pixel 7 Pro (Tensor G2, one Cortex-X1 core at 2.85 GHz, Android 17),
-through the `aviary_lite` arm64 engine as it ships, on CipherBird 1.3.0.
+through the `aviary_lite` arm64 engine, before 2.0.0 and on CipherBird 1.3.0.
 Medians of three runs, per transaction or per operation.
 
 | Work | Plain | Encrypted |
@@ -445,7 +445,12 @@ transfer to build, validate, apply and certify, follower replay with every
 signature and certificate verified 67 us, and a hybrid Ed25519 + ML-DSA-65
 transfer 735 us to sign and admit.
 
-What encryption costs:
+Release 2.0.0 is faster again. Against 1.1.1 on an Apple M3 Max, a block costs
+1.5 times less, a height of four validators 1.3 times less and a hybrid transfer
+2.3 times less, and the engine is half the size on Android. An Ed25519 transfer
+costs the same. Path by path: [`benchmarks/releases`](benchmarks/releases/README.md).
+
+What encryption costs, on the same phone:
 
 - **Key store:** 44 us more per transfer to unseal the key inside the
   engine, plus a one time Argon2id derivation: 283 ms to create a store,
@@ -494,10 +499,10 @@ Against the pub.dev packages a Dart ledger would otherwise be built from
 (`crypto`, `hashlib`, `blake3_ffi`, `ed25519_edwards`, `pinenacl`,
 `cryptography`, `pqcrypto`, `dart_merkle_lib`), measured from Dart under JIT
 and AOT: [`benchmarks/pub_compare`](benchmarks/pub_compare). Admitting and
-finalizing a transfer is about 10 times cheaper than in a ledger assembled
-from the fastest of them, verifying received blocks about 30 times, and a
-hybrid post quantum transfer 13 to 15 times. Small hashes are the exception,
-for the reason given there.
+finalizing a transfer is about 30 times cheaper in a release build than in a
+ledger assembled from the fastest of them, and so are verifying received blocks
+and a hybrid post quantum transfer. `blake3_ffi` hashes slightly faster than
+Aviary.
 
 ## Build from source
 
