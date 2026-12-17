@@ -88,13 +88,17 @@ void register_builtins_locked(Registries& r) {
   };
 }
 
+/// The registries with the built in components. They are added by the
+/// initializer of a local variable and not by std::call_once, whose helpers in
+/// libstdc++ differ between MinGW releases: a program built with another one
+/// could not link the engine.
 Registries& ready() {
   Registries& r = regs();
-  static std::once_flag once;
-  std::call_once(once, [&] {
+  [[maybe_unused]] static const bool filled = [&r] {
     std::lock_guard<std::mutex> lk(r.mu);
     register_builtins_locked(r);
-  });
+    return true;
+  }();
   return r;
 }
 

@@ -36,7 +36,10 @@
 extern "C" {
 #endif
 
-#ifdef _WIN32
+/* Define AVIARY_STATIC when linking the static archive on Windows. */
+#if defined(_WIN32) && defined(AVIARY_STATIC)
+#  define AVIARY_API
+#elif defined(_WIN32)
 #  ifdef AVIARY_BUILD_SHARED
 #    define AVIARY_API __declspec(dllexport)
 #  else
