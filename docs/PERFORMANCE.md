@@ -85,24 +85,12 @@ are no longer page-locked (CipherBird#6).
   not linger in freed memory. The struct used to free each result is reused
   instead of allocated per call.
 
-Still open: CipherBird's SecretStream (behind SecureSession) still builds
-its ciphertext in locked memory, so SecureSession frames did not get the
-Noise frames' gain (CipherBird#6), and BFT votes are signed over index
-bound messages, so a certificate costs a pairing per signer instead of two.
+Still open: BFT votes are signed over index bound messages, so a certificate
+costs a pairing per signer instead of two.
 
-## Apple M3 Max, before these changes
+## Apple M3 Max
 
-Measured with `tools/bench_engine.cpp` (one core, Release, CipherBird 1.1.1)
-on the engine of commit 4f6ba2b. To be refreshed on an idle machine.
-
-| Work | Result |
-|---|---|
-| Ed25519 transfer, sign and admit to the mempool | 11,300 tx/s (88 us each) |
-| BFT block of 1,000 transfers: build, validate, apply, certify | 6,300 tx/s (160 ms per block) |
-| Admit and finalize, end to end | 4,000 tx/s |
-| Follower replay, every certificate and signature verified | 13,400 tx/s |
-| Restore a 5 block snapshot without replay | 22 ms |
-| Account state proof over 1,000 accounts | under 1 us to prove, 30 us to verify, 393 bytes |
-| Hybrid Ed25519 + ML-DSA-65 transfer, admit and finalize | 1,340 tx/s |
-| Record writes of 64 bytes, sign and finalize | 5,900 writes/s |
-| One height of a 4 validator BFT mesh, in process | 110 ms (81 gossip deliveries) |
+[Aviary 2.0.0 against 1.1.1](../benchmarks/releases/README.md) measures both
+engines path by path, and
+[Aviary against pub.dev](../benchmarks/pub_compare/README.md) measures it next to
+the packages a Dart ledger would otherwise be built from.
