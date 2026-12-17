@@ -5,6 +5,16 @@ export type Bytes = Buffer | Uint8Array;
 /** Integer input accepted for heights, amounts, nonces and timestamps. */
 export type Int = number | bigint;
 
+/** A failure the engine reported. */
+export class AviaryError extends Error {
+  readonly code:
+    | 'AVIARY_FAILED'
+    | 'AVIARY_GENESIS_SEALED'
+    | 'AVIARY_BAD_INPUT'
+    | 'AVIARY_NOT_FOUND'
+    | 'AVIARY_NO_MEMORY';
+}
+
 export interface Account {
   /** 64-byte Ed25519 secret (public key = secret[32:64]). */
   secret: Buffer;
@@ -57,6 +67,12 @@ export class Node {
   /** The whole chain as one blob; pending transactions excluded. */
   snapshot(): Buffer;
   blockAt(height: number | bigint): Buffer;
+  /**
+   * Drops the finalized blocks below height, but never the newest, and returns
+   * how many. A node keeps every block in memory until this is called. A snapshot
+   * taken afterwards still restores, but not with replay.
+   */
+  prune(height: Int): number;
   submitTx(encoded: Buffer | Uint8Array): Buffer;
   submitTransferFromStore(store: KeyStore, from: Buffer | Uint8Array, to: Buffer | Uint8Array, amount: number | bigint, nonce: number | bigint, fee?: number | bigint): Buffer;
   /** cb(json) per chain event, synchronously; null removes the hook. */
@@ -501,6 +517,8 @@ export class CredentialGate {
   revokeNym(nym: Bytes): void;
   /** Records an admission; false when this nym was already admitted for the epoch and scope. */
   noteAdmission(epoch: number, scope: string, nym: Bytes): boolean;
+  /** Forgets the nyms admitted in epochs before epoch and returns how many. Call it when an epoch ends. */
+  forgetAdmissionsBefore(epoch: number): number;
   /** A fresh admission challenge: keep nonce, send wire. */
   admissionChallenge(epoch: number): { nonce: Buffer; wire: Buffer };
   admissionGranted(epoch: number, nonce: Bytes, presentation: Bytes, now: Int): boolean;

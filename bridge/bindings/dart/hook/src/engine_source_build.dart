@@ -19,7 +19,7 @@ final class EngineSourceBuild {
     final root = packageRoot.resolve('../../../');
     const markers = [
       'CMakeLists.txt',
-      'bridge/aviary_c.cpp',
+      'bridge/aviary_c.h',
       'cmake/cipherbird_pin.cmake',
     ];
     final present = markers.every(
@@ -34,12 +34,11 @@ final class EngineSourceBuild {
       for (final f in [
         'CMakeLists.txt',
         'VERSION',
-        'bridge/aviary_c.cpp',
         'bridge/aviary_c.h',
       ])
         repoRoot.resolve(f),
     ];
-    for (final dir in ['src/', 'include/', 'cmake/']) {
+    for (final dir in ['src/', 'include/', 'cmake/', 'bridge/src/']) {
       final d = Directory.fromUri(repoRoot.resolve(dir));
       files.addAll(
         d.listSync(recursive: true).whereType<File>().map((f) => f.uri),

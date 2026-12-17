@@ -48,18 +48,15 @@ extension AviaryTrees on Aviary {
   String chainTreeSpecError(Uint8List spec) =>
       String.fromCharCodes(_bufOp('aviary_chain_tree_spec_error', spec));
 
-  /// Builds a family from [root]. Throws with the structural reason, or a
-  /// generic reject when the registry or posture refuses.
+  /// Builds a family from [root]. Throws with the engine's reason when the
+  /// spec is malformed, or the registry or posture refuses it.
   ChainTree buildChainTree(TreeNode root) {
     final spec = encodeTreeNode(root);
-    final err = chainTreeSpecError(spec);
-    if (err.isNotEmpty) throw StateError('chain tree: $err');
     return _scoped([spec], (p) {
       final h = lib
           .fn<_TreeBuildC>('aviary_chain_tree_build')
           .asFunction<_TreeBuildD>()(p[0], spec.length);
-      if (h == nullptr) throw StateError('chain tree: build rejected');
-      return ChainTree._(this, h);
+      return ChainTree._(this, _requireHandle(h, 'chain tree'));
     });
   }
 }

@@ -19,8 +19,10 @@ func (k *KeyStore) SignRecord(chainID uint64, from []byte, nonce uint64, key []b
 	if len(from) != 32 || len(key) != 32 {
 		return nil, errors.New("keystore: author and key must be 32 bytes")
 	}
-	return takeBuf(C.aviary_keystore_sign_record(k.h, C.uint64_t(chainID), bp(from), C.uint64_t(nonce),
-		bp(key), C.uint8_t(op), bp(value), C.size_t(len(value))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_keystore_sign_record(k.h, C.uint64_t(chainID), bp(from), C.uint64_t(nonce),
+			bp(key), C.uint8_t(op), bp(value), C.size_t(len(value)))
+	})
 }
 
 // WriteFromStore signs a record write with the key store account at from,
@@ -40,8 +42,10 @@ func SignRecordTxHybrid(chainID, nonce uint64, key []byte, op uint8, value, publ
 	if len(key) != 32 {
 		return nil, errors.New("record: key must be 32 bytes")
 	}
-	return takeBuf(C.aviary_record_tx_sign_hybrid(C.uint64_t(chainID), C.uint64_t(nonce), bp(key), C.uint8_t(op),
-		bp(value), C.size_t(len(value)), bp(publicKey), C.size_t(len(publicKey)), bp(secret), C.size_t(len(secret))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_record_tx_sign_hybrid(C.uint64_t(chainID), C.uint64_t(nonce), bp(key), C.uint8_t(op),
+			bp(value), C.size_t(len(value)), bp(publicKey), C.size_t(len(publicKey)), bp(secret), C.size_t(len(secret)))
+	})
 }
 
 // PeerRecordInfo is a peer record's fields.
@@ -59,9 +63,11 @@ func SignPeerRecord(id uint32, host string, port uint16, identity SecureIdentity
 	ensure()
 	ch := C.CString(host)
 	defer C.free(unsafe.Pointer(ch))
-	return takeBuf(C.aviary_peer_record_sign(C.uint32_t(id), ch, C.uint16_t(port),
-		bp(identity.KemPublic), C.size_t(len(identity.KemPublic)), bp(identity.SigPublic), C.size_t(len(identity.SigPublic)),
-		bp(prekey), C.size_t(len(prekey)), bp(identity.SigSecret), C.size_t(len(identity.SigSecret))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_peer_record_sign(C.uint32_t(id), ch, C.uint16_t(port),
+			bp(identity.KemPublic), C.size_t(len(identity.KemPublic)), bp(identity.SigPublic), C.size_t(len(identity.SigPublic)),
+			bp(prekey), C.size_t(len(prekey)), bp(identity.SigSecret), C.size_t(len(identity.SigSecret)))
+	})
 }
 
 // VerifyPeerRecord reports whether record decodes and its owner signature verifies.
@@ -73,7 +79,7 @@ func VerifyPeerRecord(record []byte) bool {
 // ReadPeerRecord returns the fields of an encoded record.
 func ReadPeerRecord(record []byte) (PeerRecordInfo, error) {
 	ensure()
-	b, err := takeBuf(C.aviary_peer_record_fields(bp(record), C.size_t(len(record))))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_peer_record_fields(bp(record), C.size_t(len(record))) })
 	if err != nil {
 		return PeerRecordInfo{}, err
 	}
@@ -96,9 +102,10 @@ func NewAddressBook() *AddressBook { ensure(); return &AddressBook{C.aviary_addr
 // into a book to verify.
 func DecodeAddressBook(encoded []byte) (*AddressBook, error) {
 	ensure()
+	defer pin()()
 	h := C.aviary_address_book_decode(bp(encoded), C.size_t(len(encoded)))
 	if h == nil {
-		return nil, errors.New("address book: malformed encoding")
+		return nil, lastError("address book")
 	}
 	return &AddressBook{h}, nil
 }
@@ -126,7 +133,7 @@ func (b *AddressBook) Record(id uint32) []byte {
 	if !b.Contains(id) {
 		return nil
 	}
-	r, _ := takeBuf(C.aviary_address_book_get(b.h, C.uint32_t(id)))
+	r, _ := takeBuf(func() C.AviaryBufferResult { return C.aviary_address_book_get(b.h, C.uint32_t(id)) })
 	return r
 }
 
@@ -140,7 +147,7 @@ func (b *AddressBook) Len() int { return int(C.aviary_address_book_size(b.h)) }
 
 // Records are every encoded record in ascending id order.
 func (b *AddressBook) Records() ([][]byte, error) {
-	r, err := takeBuf(C.aviary_address_book_records(b.h))
+	r, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_address_book_records(b.h) })
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +155,9 @@ func (b *AddressBook) Records() ([][]byte, error) {
 }
 
 // Encode is the canonical encoding.
-func (b *AddressBook) Encode() ([]byte, error) { return takeBuf(C.aviary_address_book_encode(b.h)) }
+func (b *AddressBook) Encode() ([]byte, error) {
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_address_book_encode(b.h) })
+}
 
 // Free releases the book.
 // Free releases the AddressBook. Calling it again does nothing.

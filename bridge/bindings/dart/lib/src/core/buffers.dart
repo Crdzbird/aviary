@@ -17,8 +17,11 @@ extension _AviaryBuffers on Aviary {
   AviaryException _takeError(_BufResult r, String op) {
     if (r.error == nullptr) return AviaryException('$op failed');
     final message = r.error.toDartString();
+    final code = lib
+        .fn<_IntVoid>('aviary_last_status')
+        .asFunction<int Function()>()();
     lib.fn<_StrFreeC>('aviary_str_free').asFunction<_StrFreeD>()(r.error);
-    return AviaryException(message);
+    return AviaryException(message, AviaryStatus.fromCode(code));
   }
 
   String _takeStr(_BufResult r, String op) => utf8.decode(_take(r, op));

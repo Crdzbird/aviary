@@ -60,7 +60,7 @@ extension ChainRecords on Chain {
       return _decodeRecord(_byKey('aviary_chain_record', key), withKey: false)
           as RecordEntry;
     } on AviaryException catch (e) {
-      if (e.message.contains('no such record')) return null;
+      if (e.status == AviaryStatus.notFound) return null;
       rethrow;
     }
   }

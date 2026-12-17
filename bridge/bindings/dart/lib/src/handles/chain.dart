@@ -86,7 +86,7 @@ final class Chain extends _NativeHandle {
       final rc = _bc.lib
           .fn<_ScSchedC>('aviary_chain_schedule_validators')
           .asFunction<_ScSchedD>()(_h, p[0], pw, validators.length);
-      if (rc != 1) throw StateError('chain: cannot schedule validators');
+      if (rc != 1) throw _bc._failure('scheduleValidators');
     }),
   );
 

@@ -48,6 +48,13 @@ extension NodeStorage on Node {
     'block_at',
   );
 
+  /// Drops the finalized blocks below [height], but never the newest, and
+  /// returns how many. A node keeps every block in memory until this is
+  /// called. A snapshot taken afterwards still restores, but not with replay.
+  int prune(int height) => _lib
+      .fn<_TreeU64IdC>('aviary_node_prune')
+      .asFunction<_TreeU64IdD>()(_h, height);
+
   /// Writes [snapshot] to [path] atomically: a sibling temporary file is
   /// written and flushed, then renamed over [path].
   Future<void> saveTo(String path) async {
@@ -74,13 +81,7 @@ extension AviaryNodeStorage on Aviary {
           p[0],
           snapshot.length,
         );
-        if (h == nullptr) {
-          throw const AviaryException(
-            'node restore refused',
-            AviaryStatus.badInput,
-          );
-        }
-        return Node._(this, h);
+        return Node._(this, _requireHandle(h, 'node restore'));
       });
 
   /// [restoreNode] from the file at [path], or null when there is no file.

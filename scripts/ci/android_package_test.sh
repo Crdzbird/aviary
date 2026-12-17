@@ -57,6 +57,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
 import aviary.Aviary;
+import aviary.AviaryException;
 import java.math.BigInteger;
 
 public final class MainActivity extends Activity {
@@ -71,7 +72,17 @@ public final class MainActivity extends Activity {
             node.credit(alice.address(), 100);
             node.submitTransfer(alice.secret(), new byte[32], 40, 0);
             long height = node.produceBlock(1);
-            Log.i("AviaryConsumer", digest + " " + height + " " + node.balance(alice.address()) + " " + (events > 0));
+            Log.i("AviaryConsumer", digest + " " + height + " " + node.balance(alice.address()) + " " + (events > 0)
+                    + " " + failure(aviary));
+        }
+    }
+
+    private static String failure(Aviary aviary) {
+        try {
+            aviary.restoreNode(new byte[8]);
+            return "none";
+        } catch (AviaryException e) {
+            return e.status().toString();
         }
     }
 }
@@ -86,7 +97,7 @@ device() { "$ANDROID_HOME/platform-tools/adb" -s "$SERIAL" "$@"; }
 device logcat -c
 device install -r "$APK" > /dev/null
 device shell am start -W -n aviary.consumer/app.MainActivity > /dev/null
-WANT="6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85 1 60 true"
+WANT="6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85 1 60 true BAD_INPUT"
 GOT=""
 for _ in $(seq 1 30); do
   GOT="$(device logcat -d -v raw -s AviaryConsumer:I | grep -v '^-' | tr -d '\r' | tail -1 || true)"

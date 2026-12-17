@@ -1,3 +1,4 @@
+#include <iterator>
 #include <optional>
 #include "aviary/credential_gate.hpp"
 
@@ -307,6 +308,13 @@ bool CredentialGate::note_admission(std::uint32_t epoch, std::string_view scope,
                                     crypto::ByteView nym) {
   auto key = std::make_pair(std::make_pair(epoch, std::string(scope)), Bytes(nym.begin(), nym.end()));
   return admitted_.insert(std::move(key)).second;  // true iff first this (epoch, scope)
+}
+
+std::size_t CredentialGate::forget_admissions_before(std::uint32_t epoch) {
+  const auto first_kept = admitted_.lower_bound({{epoch, std::string()}, Bytes()});
+  const auto forgotten = static_cast<std::size_t>(std::distance(admitted_.begin(), first_kept));
+  admitted_.erase(admitted_.begin(), first_kept);
+  return forgotten;
 }
 
 }  // namespace aviary::consensus

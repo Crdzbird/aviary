@@ -7,18 +7,13 @@
 #include "aviary/account_state.hpp"
 #include "aviary/record_state.hpp"
 #include "aviary/utxo_state.hpp"
+#include "bytes.hpp"
 
 namespace aviary {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 codec::ByteView hview(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
 
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < 32; ++i) h[i] = b[i];
-  return h;
-}
 }  // namespace
 
 Bytes GenesisSpec::encode() const {

@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+- Every failure carries the engine's reason and its kind. `AviaryStatus` gains
+  `notFound` and `outOfMemory`. Where a call threw a `StateError` or a fixed
+  text for something the engine refused, it now throws an `AviaryException`.
+- A node can drop old blocks: `Node.prune(height)`, which never drops the newest.
+  Until now a long running node kept every block in memory. A credential gate
+  can forget the admissions of past epochs: `CredentialGate.forgetAdmissionsBefore(epoch)`.
 - **Breaking:** the plugin carries its own engine and no longer depends on or
   re-exports `cipherbird`. An app that calls CipherBird adds `cipherbird` to
   its own pubspec; both run side by side.
-- The Android library is 3.4 MB on arm64 and needs no second library; 32-bit
+- The Android library is 3.5 MB on arm64 and needs no second library; 32-bit
   ARM phones are supported (2.6 MB). The iOS
   and macOS directories each ship only their own platform's framework.
 - The engines carry CipherBird 2.0.3 (libsodium 1.0.22, BLAKE3 1.8.9, OpenSSL

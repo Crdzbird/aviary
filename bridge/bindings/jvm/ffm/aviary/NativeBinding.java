@@ -134,7 +134,7 @@ final class NativeBinding implements NativeCall {
         if (empty && error.address() != 0) {
             String message = text(error);
             FREE_TEXT.invokeExact(error);
-            throw new RuntimeException(message);
+            throw LastFailure.withMessage(message);
         }
         try {
             return empty ? new byte[0] : data.reinterpret(length).toArray(JAVA_BYTE);

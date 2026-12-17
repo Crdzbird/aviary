@@ -109,6 +109,10 @@ class DemoNode {
   /// The finalized block at [height] (1 based). Throws std::out_of_range if
   /// absent.
   const Block& block_at(std::uint64_t height) const { return archive_.by_height(height).block; }
+  /// Drops the archived blocks below [height], but never the tip, and returns
+  /// how many. block_at throws for them, and a snapshot taken afterwards
+  /// restores from its state only, not with [replay].
+  std::size_t prune(std::uint64_t height);
   /// Finalized blocks held in the archive.
   std::size_t archived_blocks() const { return archive_.size(); }
   // -- Verification (light client) ----------------------------------------------

@@ -34,12 +34,7 @@ final class NetNode extends _NativeHandle {
           .fn<_HandleBytesIntC>('aviary_net_node_set_transactions')
           .asFunction<_HandleBytesIntD>()(_h, p[0], blob.length),
     );
-    if (ok != 1) {
-      throw const AviaryException(
-        'malformed transaction',
-        AviaryStatus.badInput,
-      );
-    }
+    if (ok != 1) throw _bc._failure('setTransactions');
   }
 
   /// Begins consensus for the current height.

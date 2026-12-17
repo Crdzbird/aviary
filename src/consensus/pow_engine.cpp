@@ -1,4 +1,5 @@
 #include "aviary/pow_engine.hpp"
+#include "../core/bytes.hpp"
 
 #include <algorithm>
 #include <array>
@@ -7,14 +8,8 @@
 namespace aviary::consensus {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 codec::ByteView hview(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
 
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < 32; ++i) h[i] = b[i];
-  return h;
-}
 
 // The 256-bit target as four big-endian 64-bit limbs (limb 0 = most significant).
 std::array<std::uint64_t, 4> to_limbs(const Hash& h) {

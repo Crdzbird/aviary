@@ -39,8 +39,7 @@ final class NoiseSession extends _NativeHandle {
         input.length,
       ),
     );
-    if (rc == 0) return;
-    throw AviaryException('noise session: $what', AviaryStatus.badInput);
+    if (rc != 0) throw _bc._failure('noise $what');
   }
 
   /// The message this side produced when it was created: msg0 for an
@@ -53,7 +52,7 @@ final class NoiseSession extends _NativeHandle {
 
   /// Responder: consumes msg2.
   void completeResponder(Uint8List msg2) =>
-      _check('aviary_noise_complete_responder', msg2, 'handshake refused');
+      _check('aviary_noise_complete_responder', msg2, 'handshake');
 
   /// This side's identity proof, sent once after the handshake.
   Uint8List identityProof() => _buf('aviary_noise_identity_proof');
@@ -62,7 +61,7 @@ final class NoiseSession extends _NativeHandle {
   void verifyIdentityProof(Uint8List proof) => _check(
     'aviary_noise_verify_identity_proof',
     proof,
-    'identity proof refused',
+    'identity proof',
   );
 
   /// Whether the handshake is done and the peer's proof verified.

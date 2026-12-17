@@ -2,17 +2,21 @@ cmake_minimum_required(VERSION 3.22.1)
 project(aviary_jni CXX)
 
 set(BINDINGS "${CMAKE_CURRENT_SOURCE_DIR}/../../../..")
-set(API "${BINDINGS}/jvm/src/aviary/Aviary.java")
+file(GLOB API CONFIGURE_DEPENDS "${BINDINGS}/jvm/src/aviary/*.java")
 
 # The table holds exactly the functions the Java API binds, in sorted order.
-file(READ "${API}" api)
-string(REGEX MATCHALL "\"aviary_[a-z0-9_]+\"" names "${api}")
+set(names)
+foreach(source IN LISTS API)
+  file(READ "${source}" text)
+  string(REGEX MATCHALL "\"aviary_[a-z0-9_]+\"" found "${text}")
+  list(APPEND names ${found})
+endforeach()
 list(REMOVE_DUPLICATES names)
 list(SORT names)
 list(TRANSFORM names REPLACE "\"(.+)\"" "AVIARY_FUNCTION(\\1)")
 list(JOIN names "\n" table)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/functions.inc" CONTENT "${table}\n")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${API}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${API})
 
 add_library(aviary_c SHARED IMPORTED)
 set_target_properties(aviary_c PROPERTIES

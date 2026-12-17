@@ -75,6 +75,10 @@ int main() {
   // Sybil cap: the first session on a nym is fresh; a second is flagged.
   CHECK(gate.note_admission(5, "gossip", view(*nymA)));   // first -> true
   CHECK(!gate.note_admission(5, "gossip", view(*nym2)));  // duplicate -> false
+  CHECK(gate.note_admission(6, "gossip", view(*nymA)));
+  CHECK(gate.forget_admissions_before(6) == 1);
+  CHECK(!gate.note_admission(6, "gossip", view(*nymA)));
+  CHECK(gate.forget_admissions_before(7) == 1 && gate.forget_admissions_before(7) == 0);
 
   // -- Unlinkable across epochs / scopes --------------------------------------
   Bytes presE = CredentialGate::present_pseudonymous(policy, cred, 6, "gossip", view(challenge(1)));

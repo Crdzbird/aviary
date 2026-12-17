@@ -20,10 +20,7 @@ final class AddressBook extends _NativeHandle {
           .asFunction<_HandleBytesIntD>()(_h, p[0], record.length),
     );
     if (rc == 0) return;
-    throw const AviaryException(
-      'address book: malformed record',
-      AviaryStatus.badInput,
-    );
+    throw _bc._failure('address book add');
   }
 
   /// Learns the verified records of an encoded book that are not yet known
@@ -36,10 +33,7 @@ final class AddressBook extends _NativeHandle {
           .asFunction<_BookMergeD>()(_h, p[0], encodedBook.length),
     );
     if (n >= 0) return n;
-    throw const AviaryException(
-      'address book: malformed book',
-      AviaryStatus.badInput,
-    );
+    throw _bc._failure('address book merge');
   }
 
   /// The encoded record for [id], or null when the id is unknown.

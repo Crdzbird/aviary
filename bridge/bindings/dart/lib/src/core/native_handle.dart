@@ -31,8 +31,3 @@ abstract class _NativeHandle implements Finalizable {
     _bc.lib.fn<_HandleFreeC>(_freeSymbol).asFunction<_HandleFreeD>()(_h);
   }
 }
-
-Pointer<Void> _requireHandle(Pointer<Void> h, String what) {
-  if (h == nullptr) throw AviaryException('$what failed');
-  return h;
-}

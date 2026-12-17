@@ -96,6 +96,13 @@ Unreleased: these calls need an `AviaryC` built from this branch, not the
 The demo replays `vectors/subchain_v2_vectors.txt`, the bytes the Go and Dart
 bindings pin.
 
+## Errors
+
+A call the engine refuses throws an `AviaryError`: `message` is the engine's
+reason and `kind` one of `.badInput`, `.notFound`, `.genesisSealed`,
+`.outOfMemory` and `.failed`. A node keeps every block in memory;
+`node.prune(below:)` drops the old ones.
+
 ## Develop
 
 Inside this repository the manifest uses the engines the Flutter plugin carries

@@ -38,7 +38,7 @@ func unpackAccountBlob(blob []byte, err error) (*PortableAccount, error) {
 // recipient-bound export tiers. Returns (public, secret).
 func HybridKEMKeypair() (public, secret []byte, err error) {
 	ensure()
-	a, e := unpackAccountBlob(takeBuf(C.aviary_hybrid_kem_keygen()))
+	a, e := unpackAccountBlob(takeBuf(func() C.AviaryBufferResult { return C.aviary_hybrid_kem_keygen() }))
 	if e != nil {
 		return nil, nil, e
 	}
@@ -51,9 +51,11 @@ func (a PortableAccount) SealPassphrase(passphrase string, ops uint64, mem uint)
 	ensure()
 	cp := C.CString(passphrase)
 	defer C.free(unsafe.Pointer(cp))
-	return takeBuf(C.aviary_portable_seal_passphrase(
-		bp(a.Public), C.size_t(len(a.Public)), bp(a.Secret), C.size_t(len(a.Secret)),
-		cp, C.uint64_t(ops), C.size_t(mem)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_portable_seal_passphrase(
+			bp(a.Public), C.size_t(len(a.Public)), bp(a.Secret), C.size_t(len(a.Secret)),
+			cp, C.uint64_t(ops), C.size_t(mem))
+	})
 }
 
 // OpenPassphrase opens a passphrase envelope. Errors on wrong passphrase / tamper.
@@ -61,42 +63,52 @@ func OpenPassphrase(envelope []byte, passphrase string) (*PortableAccount, error
 	ensure()
 	cp := C.CString(passphrase)
 	defer C.free(unsafe.Pointer(cp))
-	return unpackAccountBlob(takeBuf(C.aviary_portable_open_passphrase(
-		bp(envelope), C.size_t(len(envelope)), cp)))
+	return unpackAccountBlob(takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_portable_open_passphrase(
+			bp(envelope), C.size_t(len(envelope)), cp)
+	}))
 }
 
 // SealTo seals the account to a device's hybrid-KEM public key (recipient-bound,
 // PQ). Only that device's KEM secret can open it.
 func (a PortableAccount) SealTo(recipientKEMPublic []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_portable_seal_to(
-		bp(a.Public), C.size_t(len(a.Public)), bp(a.Secret), C.size_t(len(a.Secret)),
-		bp(recipientKEMPublic), C.size_t(len(recipientKEMPublic))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_portable_seal_to(
+			bp(a.Public), C.size_t(len(a.Public)), bp(a.Secret), C.size_t(len(a.Secret)),
+			bp(recipientKEMPublic), C.size_t(len(recipientKEMPublic)))
+	})
 }
 
 // OpenTo opens a recipient-bound envelope with the device's KEM secret.
 func OpenTo(envelope, recipientKEMSecret []byte) (*PortableAccount, error) {
 	ensure()
-	return unpackAccountBlob(takeBuf(C.aviary_portable_open_to(
-		bp(envelope), C.size_t(len(envelope)), bp(recipientKEMSecret), C.size_t(len(recipientKEMSecret)))))
+	return unpackAccountBlob(takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_portable_open_to(
+			bp(envelope), C.size_t(len(envelope)), bp(recipientKEMSecret), C.size_t(len(recipientKEMSecret)))
+	}))
 }
 
 // SealSignedTo seals the account to a device's KEM key AND signs it with the
 // sender's hybrid signature secret (Fortress-grade: recipient-bound + authentic).
 func (a PortableAccount) SealSignedTo(recipientKEMPublic, senderSigSecret []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_portable_seal_signed_to(
-		bp(a.Public), C.size_t(len(a.Public)), bp(a.Secret), C.size_t(len(a.Secret)),
-		bp(recipientKEMPublic), C.size_t(len(recipientKEMPublic)),
-		bp(senderSigSecret), C.size_t(len(senderSigSecret))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_portable_seal_signed_to(
+			bp(a.Public), C.size_t(len(a.Public)), bp(a.Secret), C.size_t(len(a.Secret)),
+			bp(recipientKEMPublic), C.size_t(len(recipientKEMPublic)),
+			bp(senderSigSecret), C.size_t(len(senderSigSecret)))
+	})
 }
 
 // OpenSignedFrom opens a signed-recipient envelope: decrypts with the device KEM
 // secret AND verifies it was signed by senderSigPublic. Errors otherwise.
 func OpenSignedFrom(envelope, recipientKEMSecret, senderSigPublic []byte) (*PortableAccount, error) {
 	ensure()
-	return unpackAccountBlob(takeBuf(C.aviary_portable_open_signed_from(
-		bp(envelope), C.size_t(len(envelope)),
-		bp(recipientKEMSecret), C.size_t(len(recipientKEMSecret)),
-		bp(senderSigPublic), C.size_t(len(senderSigPublic)))))
+	return unpackAccountBlob(takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_portable_open_signed_from(
+			bp(envelope), C.size_t(len(envelope)),
+			bp(recipientKEMSecret), C.size_t(len(recipientKEMSecret)),
+			bp(senderSigPublic), C.size_t(len(senderSigPublic)))
+	}))
 }

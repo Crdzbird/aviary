@@ -26,7 +26,7 @@ for dep in "${DEPS[@]}"; do LIBS+=("$PREFIX/lib/$dep.a"); done
 BUILD="$ROOT/build-web"
 OUT="$ROOT/bridge/bindings/dart/native/web"
 FLAGS="-O3 -fwasm-exceptions -msimd128"
-EXPORTS=(malloc free aviary_init aviary_version aviary_crypto_backend_version
+EXPORTS=(malloc free aviary_init aviary_last_status aviary_version aviary_crypto_backend_version
   aviary_buffer_free aviary_str_free aviary_hash aviary_web_txid
   aviary_web_header_hash aviary_verify_state_proof aviary_verify_tx_inclusion
   aviary_web_verify_commit aviary_block_header aviary_header_subchain_root

@@ -250,11 +250,30 @@ if(_aviary_gc)
 endif()
 
 # -- C ABI library: SHARED on host (loaded by bindings), STATIC for XCFramework -
+set(_aviary_bridge
+  bridge/src/chain.cpp
+  bridge/src/chain_tree.cpp
+  bridge/src/core.cpp
+  bridge/src/credentials.cpp
+  bridge/src/custody.cpp
+  bridge/src/foreign.cpp
+  bridge/src/interop.cpp
+  bridge/src/light_client.cpp
+  bridge/src/links.cpp
+  bridge/src/network.cpp
+  bridge/src/node.cpp
+  bridge/src/persistence.cpp
+  bridge/src/records.cpp
+  bridge/src/sealed.cpp
+  bridge/src/subchains.cpp
+  bridge/src/subchains_v2.cpp
+  bridge/src/threshold.cpp
+)
 if(AVIARY_STATIC)
-  add_library(aviary_c STATIC bridge/aviary_c.cpp)
+  add_library(aviary_c STATIC ${_aviary_bridge})
   target_compile_definitions(aviary_c PUBLIC AVIARY_STATIC)
 else()
-  add_library(aviary_c SHARED bridge/aviary_c.cpp)
+  add_library(aviary_c SHARED ${_aviary_bridge})
   target_compile_definitions(aviary_c PRIVATE AVIARY_BUILD_SHARED)
   set_target_properties(aviary_c PROPERTIES BUILD_RPATH "${CIPHERBIRD_C_LIBDIR}")
   # The engine exports the aviary_* functions and nothing else, so its private
@@ -372,6 +391,7 @@ if(NOT AVIARY_STATIC)
     add_test(NAME ${name} COMMAND ${name})
   endfunction()
   aviary_add_c_abi_test(test_c_abi_guards tests/test_c_abi_guards.cpp)
+  aviary_add_c_abi_test(test_c_abi_errors tests/test_c_abi_errors.cpp)
   aviary_add_c_abi_test(test_c_abi_persistence tests/test_c_abi_persistence.cpp)
   aviary_add_c_abi_test(test_c_abi_dynamic tests/test_c_abi_dynamic.cpp)
   aviary_add_c_abi_test(test_subchain_vectors tests/test_subchain_vectors.cpp)

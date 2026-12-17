@@ -23,7 +23,7 @@ final class NativeBinding implements NativeCall {
         return new NativeBinding(function, result);
     }
 
-    @Override public Object call(Object[] arguments) {
+    @Override public Object call(Object[] arguments) throws Throwable {
         long[] words = new long[arguments.length];
         Object[] arrays = new Object[arguments.length];
         for (int i = 0; i < arguments.length; i++) {
@@ -55,7 +55,7 @@ final class NativeBinding implements NativeCall {
         throw new IllegalArgumentException("not a native value: " + value.getClass());
     }
 
-    private Object unmarshal(long word, byte[][] answer) {
+    private Object unmarshal(long word, byte[][] answer) throws Throwable {
         switch (result) {
             case BYTE: return (byte) word;
             case SHORT: return (short) word;
@@ -65,7 +65,7 @@ final class NativeBinding implements NativeCall {
             case VOID: return null;
             default: break;
         }
-        if (answer[1] != null) throw new RuntimeException(new String(answer[1], StandardCharsets.UTF_8));
+        if (answer[1] != null) throw LastFailure.withMessage(new String(answer[1], StandardCharsets.UTF_8));
         return result == NativeType.TEXT ? new String(answer[0], StandardCharsets.UTF_8) : answer[0];
     }
 }

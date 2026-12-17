@@ -24,7 +24,7 @@ final class KeyStore extends _NativeHandle {
               secret.length,
               pa,
             );
-        if (rc != 0) throw const AviaryException('keystore add failed');
+        if (rc != 0) throw _bc._failure('keystore add');
       });
       return Uint8List.fromList(pa.asTypedList(32));
     } finally {
@@ -57,7 +57,7 @@ final class KeyStore extends _NativeHandle {
         .fn<_KsUnlockC>('aviary_keystore_unlock')
         .asFunction<_KsUnlockD>()(_h, cp);
     if (rc != 0) {
-      throw const AviaryException('keystore unlock failed');
+      throw _bc._failure('keystore unlock');
     }
   });
 

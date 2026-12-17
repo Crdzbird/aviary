@@ -45,7 +45,9 @@ type Registrar struct {
 // Encode canonically encodes the registrar.
 func (r Registrar) Encode() ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_registrar_encode(C.uint8_t(r.SigAlgo), bp(r.PublicKey), C.size_t(len(r.PublicKey))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_registrar_encode(C.uint8_t(r.SigAlgo), bp(r.PublicKey), C.size_t(len(r.PublicKey)))
+	})
 }
 
 func encodeRegistrars(registrars []Registrar) ([]byte, error) {
@@ -97,16 +99,18 @@ func (p DynamicSubchainPolicy) Encode() ([]byte, error) {
 		}
 		children = encodeBlobList(regs)
 	}
-	return takeBuf(C.aviary_dynamic_subchain_policy_encode(C.uint8_t(p.MaxDepth), C.uint32_t(p.MaxChildren),
-		C.uint16_t(p.MaxAnchorsPerBlock), C.uint16_t(p.MaxHeadersPerAnchor), C.uint16_t(p.MaxOpsPerBlock),
-		C.uint8_t(p.Threshold), bp(registrars), C.size_t(len(registrars)), bp(children), C.size_t(len(children))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_dynamic_subchain_policy_encode(C.uint8_t(p.MaxDepth), C.uint32_t(p.MaxChildren),
+			C.uint16_t(p.MaxAnchorsPerBlock), C.uint16_t(p.MaxHeadersPerAnchor), C.uint16_t(p.MaxOpsPerBlock),
+			C.uint8_t(p.Threshold), bp(registrars), C.size_t(len(registrars)), bp(children), C.size_t(len(children)))
+	})
 }
 
 // EncodedHeaderHash is the canonical 32 byte hash of an encoded header of any
 // version: what a record's TipHash and GenesisHeaderHash hold.
 func EncodedHeaderHash(header []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_encoded_header_hash(bp(header), C.size_t(len(header))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_encoded_header_hash(bp(header), C.size_t(len(header))) })
 }
 
 // OpRegister is an UNSIGNED operation registering a child (an encoded
@@ -114,8 +118,10 @@ func EncodedHeaderHash(header []byte) ([]byte, error) {
 // (0 = no expiry).
 func OpRegister(authorityEpoch uint32, validUntil uint64, registration []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_subchain_op_register(C.uint32_t(authorityEpoch), C.uint64_t(validUntil),
-		bp(registration), C.size_t(len(registration))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_op_register(C.uint32_t(authorityEpoch), C.uint64_t(validUntil),
+			bp(registration), C.size_t(len(registration)))
+	})
 }
 
 // OpClose is an UNSIGNED operation closing chainID at its recorded tip.
@@ -124,8 +130,10 @@ func OpClose(authorityEpoch uint32, validUntil, chainID, finalHeight uint64, fin
 	if len(finalTipHash) != 32 {
 		return nil, errors.New("operation: final tip hash must be 32 bytes")
 	}
-	return takeBuf(C.aviary_subchain_op_close(C.uint32_t(authorityEpoch), C.uint64_t(validUntil),
-		C.uint64_t(chainID), C.uint64_t(finalHeight), bp(finalTipHash)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_op_close(C.uint32_t(authorityEpoch), C.uint64_t(validUntil),
+			C.uint64_t(chainID), C.uint64_t(finalHeight), bp(finalTipHash))
+	})
 }
 
 // OpSetRegistrars is an UNSIGNED operation replacing the registrar set.
@@ -137,8 +145,10 @@ func OpSetRegistrars(authorityEpoch uint32, validUntil uint64, threshold uint8, 
 	if err != nil {
 		return nil, err
 	}
-	return takeBuf(C.aviary_subchain_op_set_registrars(C.uint32_t(authorityEpoch), C.uint64_t(validUntil),
-		C.uint8_t(threshold), bp(blob), C.size_t(len(blob))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_op_set_registrars(C.uint32_t(authorityEpoch), C.uint64_t(validUntil),
+			C.uint8_t(threshold), bp(blob), C.size_t(len(blob)))
+	})
 }
 
 // OpDigest is the 32 byte digest registrars sign for op on the parent
@@ -148,7 +158,9 @@ func OpDigest(op []byte, parentChainID uint64, parentGenesisHash []byte) ([]byte
 	if len(parentGenesisHash) != 32 {
 		return nil, errors.New("operation: parent genesis hash must be 32 bytes")
 	}
-	return takeBuf(C.aviary_subchain_op_digest(bp(op), C.size_t(len(op)), C.uint64_t(parentChainID), bp(parentGenesisHash)))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_op_digest(bp(op), C.size_t(len(op)), C.uint64_t(parentChainID), bp(parentGenesisHash))
+	})
 }
 
 // SignOp signs op as registrar registrarIndex with secret under sigAlgo and
@@ -158,16 +170,20 @@ func SignOp(op []byte, parentChainID uint64, parentGenesisHash []byte, registrar
 	if len(parentGenesisHash) != 32 {
 		return nil, errors.New("operation: parent genesis hash must be 32 bytes")
 	}
-	return takeBuf(C.aviary_subchain_op_sign(bp(op), C.size_t(len(op)), C.uint64_t(parentChainID),
-		bp(parentGenesisHash), C.uint16_t(registrarIndex), C.uint8_t(sigAlgo), bp(secret), C.size_t(len(secret))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_op_sign(bp(op), C.size_t(len(op)), C.uint64_t(parentChainID),
+			bp(parentGenesisHash), C.uint16_t(registrarIndex), C.uint8_t(sigAlgo), bp(secret), C.size_t(len(secret)))
+	})
 }
 
 // AddOpApproval adds an approval whose signature over OpDigest was made
 // elsewhere.
 func AddOpApproval(op []byte, registrarIndex uint16, signature []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_subchain_op_add_approval(bp(op), C.size_t(len(op)), C.uint16_t(registrarIndex),
-		bp(signature), C.size_t(len(signature))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_op_add_approval(bp(op), C.size_t(len(op)), C.uint16_t(registrarIndex),
+			bp(signature), C.size_t(len(signature)))
+	})
 }
 
 func optionalList(items [][]byte) []byte {
@@ -182,7 +198,9 @@ func optionalList(items [][]byte) []byte {
 // first. Errors with the reason if any anchor or operation is invalid.
 func (c *Chain) ProposeSubchain(timestamp uint64, anchors, ops [][]byte) ([]byte, error) {
 	a, o := optionalList(anchors), optionalList(ops)
-	return takeBuf(C.aviary_chain_propose_subchain(c.h, C.uint64_t(timestamp), bp(a), C.size_t(len(a)), bp(o), C.size_t(len(o))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_chain_propose_subchain(c.h, C.uint64_t(timestamp), bp(a), C.size_t(len(a)), bp(o), C.size_t(len(o)))
+	})
 }
 
 // RegistryCounts are the sizes and the authority epoch of a dynamic registry.
@@ -251,7 +269,7 @@ func DecodeChildRecord(b []byte) (*ChildRecord, error) {
 // ChildRecord is the current record of a child; an error when this chain has
 // no dynamic policy or the child was never registered.
 func (c *Chain) ChildRecord(childChainID uint64) (*ChildRecord, error) {
-	b, err := takeBuf(C.aviary_chain_child_record(c.h, C.uint64_t(childChainID)))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_child_record(c.h, C.uint64_t(childChainID)) })
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +279,7 @@ func (c *Chain) ChildRecord(childChainID uint64) (*ChildRecord, error) {
 // ChildProof proves that a child's record is committed by this parent's
 // CURRENT subchain root.
 func (c *Chain) ChildProof(childChainID uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_child_proof(c.h, C.uint64_t(childChainID)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_child_proof(c.h, C.uint64_t(childChainID)) })
 }
 
 // VerifyChildProof checks a child proof against a 32 byte version 4 subchain
@@ -272,7 +290,9 @@ func VerifyChildProof(subchainRoot, proof []byte) (*ChildRecord, error) {
 	if len(subchainRoot) != 32 {
 		return nil, errors.New("child proof: subchain root must be 32 bytes")
 	}
-	b, err := takeBuf(C.aviary_child_proof_verify(bp(subchainRoot), bp(proof), C.size_t(len(proof))))
+	b, err := takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_child_proof_verify(bp(subchainRoot), bp(proof), C.size_t(len(proof)))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +303,9 @@ func VerifyChildProof(subchainRoot, proof []byte) (*ChildRecord, error) {
 // child's archive (EnableArchive) and the parent's recorded tip, at most limit
 // headers (0 = the policy bound). It is nil when nothing is pending.
 func PendingAnchor(parent, child *Chain, limit uint16) ([]byte, error) {
-	b, err := takeBuf(C.aviary_chain_pending_anchor(parent.h, child.h, C.uint16_t(limit)))
+	b, err := takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_chain_pending_anchor(parent.h, child.h, C.uint16_t(limit))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +318,7 @@ func PendingAnchor(parent, child *Chain, limit uint16) ([]byte, error) {
 // SubchainHopV2 is a proof hop from this parent's current registry into a
 // child, tagged with its kind (HopFlat or HopRecord) in its first byte.
 func (c *Chain) SubchainHopV2(childChainID uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_subchain_hop_v2(c.h, C.uint64_t(childChainID)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_subchain_hop_v2(c.h, C.uint64_t(childChainID)) })
 }
 
 // EncodeSubchainProofV2 builds a cross-chain proof through any mixture of
@@ -304,7 +326,9 @@ func (c *Chain) SubchainHopV2(childChainID uint64) ([]byte, error) {
 func EncodeSubchainProofV2(hops [][]byte, stateProof []byte) ([]byte, error) {
 	ensure()
 	blob := optionalList(hops)
-	return takeBuf(C.aviary_subchain_proof_v2_encode(bp(blob), C.size_t(len(blob)), bp(stateProof), C.size_t(len(stateProof))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_subchain_proof_v2_encode(bp(blob), C.size_t(len(blob)), bp(stateProof), C.size_t(len(stateProof)))
+	})
 }
 
 // VerifySubchainProofV2 reports whether proof is committed under the parent's

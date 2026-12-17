@@ -1,12 +1,11 @@
 #include "aviary/sealed_mempool.hpp"
+#include "../core/bytes.hpp"
 
 #include <algorithm>
 
 namespace aviary::p2p {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 // The AAD binding the cleartext fee hint to the ciphertext: the 16-byte u128.
 Bytes fee_aad(codec::u128 fee) {
   codec::CodecWriter w;

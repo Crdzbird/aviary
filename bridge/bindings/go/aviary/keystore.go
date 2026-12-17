@@ -7,7 +7,6 @@ package aviary
 import "C"
 
 import (
-	"errors"
 	"unsafe"
 )
 
@@ -21,9 +20,10 @@ func NewKeyStore(passphrase string) (*KeyStore, error) {
 	ensure()
 	cp := C.CString(passphrase)
 	defer C.free(unsafe.Pointer(cp))
+	defer pin()()
 	h := C.aviary_keystore_new(cp)
 	if h == nil {
-		return nil, errors.New("keystore create failed")
+		return nil, lastError("keystore create")
 	}
 	return &KeyStore{h}, nil
 }
@@ -32,9 +32,10 @@ func NewKeyStore(passphrase string) (*KeyStore, error) {
 // before revealing secrets.
 func LoadKeyStore(blob []byte) (*KeyStore, error) {
 	ensure()
+	defer pin()()
 	h := C.aviary_keystore_load(bp(blob), C.size_t(len(blob)))
 	if h == nil {
-		return nil, errors.New("keystore load failed")
+		return nil, lastError("keystore load")
 	}
 	return &KeyStore{h}, nil
 }
@@ -49,22 +50,23 @@ func (k *KeyStore) Free() {
 // the store to be unlocked.
 func (k *KeyStore) AddAccount(publicKey, secret []byte) ([]byte, error) {
 	addr := make([]byte, 32)
+	defer pin()()
 	rc := C.aviary_keystore_add_account(k.h, bp(publicKey), C.size_t(len(publicKey)),
 		bp(secret), C.size_t(len(secret)), bp(addr))
 	if rc != 0 {
-		return nil, errors.New("keystore add account failed (locked?)")
+		return nil, lastError("keystore add account")
 	}
 	return addr, nil
 }
 
 // Reveal decrypts and returns the sealed secret for address. Requires unlocked.
 func (k *KeyStore) Reveal(address []byte) ([]byte, error) {
-	return takeBuf(C.aviary_keystore_reveal(k.h, bp(address)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_keystore_reveal(k.h, bp(address)) })
 }
 
 // Serialise returns the persistable (encrypted) blob - no plaintext key.
 func (k *KeyStore) Serialise() ([]byte, error) {
-	return takeBuf(C.aviary_keystore_serialise(k.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_keystore_serialise(k.h) })
 }
 
 // Unlock recovers the master key from the passphrase. Returns an error on a
@@ -72,8 +74,9 @@ func (k *KeyStore) Serialise() ([]byte, error) {
 func (k *KeyStore) Unlock(passphrase string) error {
 	cp := C.CString(passphrase)
 	defer C.free(unsafe.Pointer(cp))
+	defer pin()()
 	if C.aviary_keystore_unlock(k.h, cp) != 0 {
-		return errors.New("keystore unlock failed")
+		return lastError("keystore unlock")
 	}
 	return nil
 }

@@ -44,8 +44,11 @@ Nodes, chains, stores, gates and sessions are `AutoCloseable`. Closing one
 twice is safe, and a call on a closed one throws `IllegalStateException`.
 Arguments are copied for the length of a call, then wiped and released. An
 exception thrown inside a callback goes to the thread's uncaught exception
-handler and the engine treats the callback as refused. A failed call throws
-the engine's message directly, not wrapped in another exception.
+handler and the engine treats the callback as refused.
+
+A call the engine refuses throws an `AviaryException` with the engine's reason
+as its message and the kind of failure in `status()`: `BAD_INPUT`, `NOT_FOUND`,
+`GENESIS_SEALED`, `NO_MEMORY` or `FAILED`.
 
 ## Events, persistence, custody signing and networking
 

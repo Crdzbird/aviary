@@ -9,6 +9,7 @@ import "C"
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"runtime/cgo"
 	"unsafe"
 )
@@ -25,7 +26,7 @@ import (
 // from >= 32 bytes of key material.
 func NewBLSValidator(ikm []byte) (*PortableAccount, error) {
 	ensure()
-	return unpackAccountBlob(takeBuf(C.aviary_bls_keygen(bp(ikm), C.size_t(len(ikm)))))
+	return unpackAccountBlob(takeBuf(func() C.AviaryBufferResult { return C.aviary_bls_keygen(bp(ikm), C.size_t(len(ikm))) }))
 }
 
 // Blueprint is a declared mixture: which engine / state model / proposer policy,
@@ -46,7 +47,9 @@ func NewBlueprint(consensus, stateModel, proposer string, params []byte) (*Bluep
 	defer C.free(unsafe.Pointer(cc))
 	defer C.free(unsafe.Pointer(cs))
 	defer C.free(unsafe.Pointer(cp))
-	enc, err := takeBuf(C.aviary_blueprint_encode(cc, cs, cp, bp(params), C.size_t(len(params))))
+	enc, err := takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_blueprint_encode(cc, cs, cp, bp(params), C.size_t(len(params)))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +62,7 @@ func (b *Blueprint) Encoded() []byte { return b.encoded }
 // Hash is the 32-byte commitment to the mixture.
 func (b *Blueprint) Hash() ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_blueprint_hash(bp(b.encoded), C.size_t(len(b.encoded))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_blueprint_hash(bp(b.encoded), C.size_t(len(b.encoded))) })
 }
 
 // decodeIDs parses [count u32]([len u32][id])x.
@@ -87,7 +90,7 @@ func decodeIDs(blob []byte) ([]string, error) {
 
 func registryIDs(kind uint8) ([]string, error) {
 	ensure()
-	blob, err := takeBuf(C.aviary_registry_ids(C.uint8_t(kind)))
+	blob, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_registry_ids(C.uint8_t(kind)) })
 	if err != nil {
 		return nil, err
 	}
@@ -153,24 +156,28 @@ func BuildGenesis(chainID, timestamp uint64, assuranceLevel uint16, stateModel u
 		pks = append(pks, v.PublicKey...)
 		powers = append(powers, v.Power)
 	}
-	return takeBuf(C.aviary_genesis_build(C.uint64_t(chainID), C.uint64_t(timestamp),
-		C.uint16_t(assuranceLevel), C.uint8_t(stateModel),
-		bp(addrs), u64p(balances), C.size_t(len(accounts)),
-		bp(pks), u64p(powers), C.size_t(len(validators))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_genesis_build(C.uint64_t(chainID), C.uint64_t(timestamp),
+			C.uint16_t(assuranceLevel), C.uint8_t(stateModel),
+			bp(addrs), u64p(balances), C.size_t(len(accounts)),
+			bp(pks), u64p(powers), C.size_t(len(validators)))
+	})
 }
 
 // CommitBlueprint commits a mixture into a genesis; the returned genesis has a
 // different hash (the mixture is chain identity).
 func CommitBlueprint(genesis []byte, b *Blueprint) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_genesis_commit_blueprint(bp(genesis), C.size_t(len(genesis)),
-		bp(b.encoded), C.size_t(len(b.encoded))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_genesis_commit_blueprint(bp(genesis), C.size_t(len(genesis)),
+			bp(b.encoded), C.size_t(len(b.encoded)))
+	})
 }
 
 // GenesisHash is the 32-byte chain identity.
 func GenesisHash(genesis []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_genesis_hash(bp(genesis), C.size_t(len(genesis))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_genesis_hash(bp(genesis), C.size_t(len(genesis))) })
 }
 
 // Chain is an assembled node: the engine its mixture named, behind the uniform
@@ -189,10 +196,11 @@ var ErrRejected = errors.New("chain: assembly rejected (unknown component id or 
 // committed mixture (or the posture-driven default).
 func AssembleChain(genesis []byte, me uint32, blsPub, blsSec []byte) (*Chain, error) {
 	ensure()
+	defer pin()()
 	h := C.aviary_chain_assemble(bp(genesis), C.size_t(len(genesis)), C.uint32_t(me),
 		bp(blsPub), C.size_t(len(blsPub)), bp(blsSec), C.size_t(len(blsSec)))
 	if h == nil {
-		return nil, ErrRejected
+		return nil, fmt.Errorf("%w: %w", ErrRejected, lastError("assembly"))
 	}
 	return &Chain{h: h}, nil
 }
@@ -211,23 +219,23 @@ func (c *Chain) Height() uint64 { return uint64(C.aviary_chain_height(c.h)) }
 
 // Blueprint is the mixture this chain runs (encoded).
 func (c *Chain) Blueprint() ([]byte, error) {
-	return takeBuf(C.aviary_chain_blueprint(c.h))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_blueprint(c.h) })
 }
 
 // Propose the next (empty) block. Errors if this node may not propose now.
 func (c *Chain) Propose(timestamp uint64) ([]byte, error) {
-	return takeBuf(C.aviary_chain_propose(c.h, C.uint64_t(timestamp)))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_propose(c.h, C.uint64_t(timestamp)) })
 }
 
 // Seal returns the leader's justification (PoS / VRF-PoS), or an empty slice
 // for engines that do not seal (PoW, BFT, custom).
 func (c *Chain) Seal(block []byte) ([]byte, error) {
-	return takeBuf(C.aviary_chain_seal(c.h, bp(block), C.size_t(len(block))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_seal(c.h, bp(block), C.size_t(len(block))) })
 }
 
 // Mine searches a solving nonce (PoW) and returns the solved block.
 func (c *Chain) Mine(block []byte) ([]byte, error) {
-	return takeBuf(C.aviary_chain_mine(c.h, bp(block), C.size_t(len(block))))
+	return takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_mine(c.h, bp(block), C.size_t(len(block))) })
 }
 
 // Submit verifies the justification and applies the block atomically.

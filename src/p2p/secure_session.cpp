@@ -4,12 +4,11 @@
 #include <stdexcept>
 
 #include "aviary/codec.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::p2p {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 // Domain-separated directional keys derived from the KEM shared secret.
 constexpr const char* kCtxI2R = "aviary-p2p-i2r-v1";
 constexpr const char* kCtxR2I = "aviary-p2p-r2i-v1";
@@ -105,7 +104,7 @@ std::pair<SecureSession, Bytes> SecureSession::accept_responder(const Identity& 
                                      initiator_id_pk, binder);
   if (!crypto::hybrid_sig_verify(view(signable(kRoleInitiator, core, {})), view(sig_i),
                                  view(initiator_id_pk))) {
-    throw std::runtime_error("secure_session: initiator authentication failed");
+    throw std::invalid_argument("secure_session: initiator authentication failed");
   }
 
   SecureSession s;
@@ -137,7 +136,7 @@ void SecureSession::complete_initiator(const Bytes& msg2) {
   const Bytes suffix = responder_suffix(responder_header, responder_id_pk);
   if (!crypto::hybrid_sig_verify(view(signable(kRoleResponder, pending_transcript_, suffix)),
                                  view(sig_r), view(responder_id_pk))) {
-    throw std::runtime_error("secure_session: responder authentication failed");
+    throw std::invalid_argument("secure_session: responder authentication failed");
   }
 
   dec_ = std::make_unique<crypto::StreamDecryptor>(view(pending_recv_key_), view(responder_header));

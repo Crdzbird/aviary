@@ -27,6 +27,7 @@ part 'ffi/sigs_tree.dart';
 part 'core/aviary.dart';
 part 'core/buffers.dart';
 part 'core/bundled_library.dart';
+part 'core/failure.dart';
 part 'core/json_fields.dart';
 part 'core/loader.dart';
 part 'core/marshal.dart';

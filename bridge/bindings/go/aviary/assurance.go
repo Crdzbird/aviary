@@ -33,7 +33,7 @@ type AssuranceProfile struct {
 // Describe returns the tiers the given posture mandates.
 func Describe(level AssuranceLevel) (AssuranceProfile, error) {
 	ensure()
-	blob, err := takeBuf(C.aviary_assurance_describe(C.uint16_t(level)))
+	blob, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_assurance_describe(C.uint16_t(level)) })
 	if err != nil {
 		return AssuranceProfile{}, err
 	}
@@ -53,17 +53,21 @@ func Describe(level AssuranceLevel) (AssuranceProfile, error) {
 // (e.g. to seal into a SealedMempool). fee is carried only when version >= 2.
 func EncodeTx(version uint8, chainID uint64, sigAlgo uint8, fee uint64, body, author, signature []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_tx_encode(C.uint8_t(version), C.uint64_t(chainID), C.uint8_t(sigAlgo),
-		C.uint64_t(fee), bp(body), C.size_t(len(body)), bp(author), C.size_t(len(author)),
-		bp(signature), C.size_t(len(signature))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_tx_encode(C.uint8_t(version), C.uint64_t(chainID), C.uint8_t(sigAlgo),
+			C.uint64_t(fee), bp(body), C.size_t(len(body)), bp(author), C.size_t(len(author)),
+			bp(signature), C.size_t(len(signature)))
+	})
 }
 
 // SealTx seals an encoded transaction to the block proposer's hybrid-KEM public
 // key. The cleartext fee hint is the transaction's declared fee.
 func SealTx(txEncoded, proposerKemPublic []byte) ([]byte, error) {
 	ensure()
-	return takeBuf(C.aviary_sealed_tx_seal(bp(txEncoded), C.size_t(len(txEncoded)),
-		bp(proposerKemPublic), C.size_t(len(proposerKemPublic))))
+	return takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_sealed_tx_seal(bp(txEncoded), C.size_t(len(txEncoded)),
+			bp(proposerKemPublic), C.size_t(len(proposerKemPublic)))
+	})
 }
 
 // SealedMempool is an encrypted mempool: submissions stay opaque (ordered by a
@@ -92,8 +96,10 @@ func (m *SealedMempool) Size() int { return int(C.aviary_sealed_mempool_size(m.h
 // returning the encoded transactions in descending-fee order. Entries that don't
 // decrypt / decode, or whose real fee != the committed hint, are skipped.
 func (m *SealedMempool) Reveal(proposerKemSecret []byte, max int) ([][]byte, error) {
-	blob, err := takeBuf(C.aviary_sealed_mempool_reveal(m.h, bp(proposerKemSecret),
-		C.size_t(len(proposerKemSecret)), C.size_t(max)))
+	blob, err := takeBuf(func() C.AviaryBufferResult {
+		return C.aviary_sealed_mempool_reveal(m.h, bp(proposerKemSecret),
+			C.size_t(len(proposerKemSecret)), C.size_t(max))
+	})
 	if err != nil {
 		return nil, err
 	}

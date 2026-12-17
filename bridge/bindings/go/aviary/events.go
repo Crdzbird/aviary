@@ -59,13 +59,13 @@ func (c *Chain) SetEventHook(fn func(json string)) {
 
 // DrainEvents returns the chain's buffered events as a JSON array.
 func (c *Chain) DrainEvents() (string, error) {
-	b, err := takeBuf(C.aviary_chain_drain_events(c.h))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_drain_events(c.h) })
 	return string(b), err
 }
 
 // Metrics is a Prometheus text snapshot of the chain.
 func (c *Chain) Metrics() (string, error) {
-	b, err := takeBuf(C.aviary_chain_metrics(c.h))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_chain_metrics(c.h) })
 	return string(b), err
 }
 
@@ -86,13 +86,13 @@ func (n *NetNode) SetEventHook(fn func(json string)) {
 
 // DrainEvents returns the networked node's buffered events as a JSON array.
 func (n *NetNode) DrainEvents() (string, error) {
-	b, err := takeBuf(C.aviary_net_node_drain_events(n.h))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_drain_events(n.h) })
 	return string(b), err
 }
 
 // Metrics is a Prometheus text snapshot: chain height, blocks finalized,
 // gossip received, relayed and dropped, timeouts fired, peers banned.
 func (n *NetNode) Metrics() (string, error) {
-	b, err := takeBuf(C.aviary_net_node_metrics(n.h))
+	b, err := takeBuf(func() C.AviaryBufferResult { return C.aviary_net_node_metrics(n.h) })
 	return string(b), err
 }

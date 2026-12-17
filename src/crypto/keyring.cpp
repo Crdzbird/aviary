@@ -6,6 +6,7 @@
 #include "aviary/codec.hpp"
 #include "aviary/secret.hpp"
 #include "cipherbird_call.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::custody {
 
@@ -27,7 +28,6 @@ std::string aad_for(const Hash& address) {
   return s;
 }
 
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
 }  // namespace
 
 // -- Keyring -----------------------------------------------------------------

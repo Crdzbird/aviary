@@ -92,6 +92,19 @@ go run  ./example            # ledger, proofs, events and interop
 go run  ./cmd/demo           # cross-language golden-vector determinism check
 ```
 
+## Errors
+
+An error of the engine says why, and `errors.Is` tells the kinds apart:
+`ErrBadInput`, `ErrNotFound`, `ErrGenesisSealed` and `ErrNoMemory`.
+
+```go
+if _, err := node.BlockAt(height); errors.Is(err, aviary.ErrNotFound) {
+	return nil
+}
+```
+
+A node keeps every block in memory; `node.Prune(height)` drops the old ones.
+
 ## Events, persistence, custody signing and networking
 
 - Push events: `node.SetEventHook(func(json string))` (Go), `node.onEvent(cb)`

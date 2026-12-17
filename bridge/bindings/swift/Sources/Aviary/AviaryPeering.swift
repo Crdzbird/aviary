@@ -74,18 +74,18 @@ extension Aviary {
             Aviary.ensureReady()
             let raw: UnsafeMutableRawPointer?
             if let encoded { raw = encoded.withC { aviary_address_book_decode($0, $1) } } else { raw = aviary_address_book_new() }
-            guard let raw else { throw AviaryError(message: "address book: malformed encoding") }
+            guard let raw else { throw AviaryError.last("address book") }
             h = raw
         }
         deinit { aviary_address_book_free(h) }
         public func add(_ record: Data) throws {
-            if record.withC({ aviary_address_book_add(h, $0, $1) }) != 0 { throw AviaryError(message: "address book: malformed record") }
+            if record.withC({ aviary_address_book_add(h, $0, $1) }) != 0 { throw AviaryError.last("address book") }
         }
         /// Learns the verified records of an encoded book that are not yet known; returns how many.
         @discardableResult
         public func merge(_ encoded: Data) throws -> Int {
             let n = encoded.withC { aviary_address_book_merge(h, $0, $1) }
-            guard n >= 0 else { throw AviaryError(message: "address book: malformed book") }
+            guard n >= 0 else { throw AviaryError.last("address book") }
             return Int(n)
         }
         public func record(id: UInt32) throws -> Data? {
@@ -117,7 +117,7 @@ extension Aviary {
         private let h: UnsafeMutableRawPointer
         init(handle: UnsafeMutableRawPointer) { h = handle }
         deinit { aviary_noise_free(h) }
-        private func check(_ rc: Int32, _ what: String) throws { if rc != 0 { throw AviaryError(message: "noise: \(what)") } }
+        private func check(_ rc: Int32, _ what: String) throws { if rc != 0 { throw AviaryError.last("noise: \(what)") } }
         public func handshakeMessage() throws -> Data { try consume(aviary_noise_handshake_message(h), "noise_handshake_message") }
         public func completeInitiator(_ msg1: Data) throws -> Data {
             try consume(msg1.withC { aviary_noise_complete_initiator(h, $0, $1) }, "noise_complete_initiator")
@@ -140,7 +140,7 @@ extension Aviary {
         ensureReady()
         let id = noiseBlob(me)
         guard let raw = id.withC({ ip, il in prologue.withC { pp, pl in aviary_noise_initiate(ip, il, pp, pl) } }) else {
-            throw AviaryError(message: "noise: initiate refused") }
+            throw AviaryError.last("noise session") }
         return NoiseSession(handle: raw)
     }
 
@@ -149,7 +149,7 @@ extension Aviary {
         ensureReady()
         let id = noiseBlob(me)
         guard let raw = id.withC({ ip, il in msg0.withC { mp, ml in prologue.withC { pp, pl in
-            aviary_noise_accept(ip, il, mp, ml, pp, pl) } } }) else { throw AviaryError(message: "noise: accept refused") }
+            aviary_noise_accept(ip, il, mp, ml, pp, pl) } } }) else { throw AviaryError.last("noise session") }
         return NoiseSession(handle: raw)
     }
 

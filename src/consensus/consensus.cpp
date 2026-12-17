@@ -2,6 +2,7 @@
 #include "aviary/consensus.hpp"
 
 #include "aviary/commit_verifier.hpp"
+#include "../core/bytes.hpp"
 
 #include <algorithm>
 #include <map>
@@ -12,15 +13,6 @@
 namespace aviary::consensus {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-codec::ByteView view(const Hash& h) { return codec::ByteView(h.data(), h.size()); }
-
-Hash to_hash(const Bytes& b) {
-  Hash h{};
-  for (std::size_t i = 0; i < 32; ++i) h[i] = b[i];
-  return h;
-}
-
 // Domain tag distinguishing a precommit from any other signed message.
 constexpr std::uint8_t kPrecommit = 0x01;
 }  // namespace

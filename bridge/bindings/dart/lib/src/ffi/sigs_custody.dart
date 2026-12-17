@@ -55,6 +55,8 @@ typedef _SubmitKsD = _BR Function(_V, _V, _U8, _U8, int, int, int);
 typedef _RecSignC =
     _BR Function(Uint64, Uint64, _U8, Uint8, _U8, Size, _U8, Size);
 typedef _RecSignD = _BR Function(int, int, _U8, int, _U8, int, _U8, int);
+typedef _ForgetC = Uint64 Function(_V, Uint32);
+typedef _ForgetD = int Function(_V, int);
 typedef _RecAddrU64C = Uint64 Function(_V, _U8);
 typedef _RecAddrU64D = int Function(_V, _U8);
 

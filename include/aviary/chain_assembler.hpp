@@ -47,6 +47,7 @@ struct EngineEntry {
 
 /// The open registry of pluggable components. Register custom implementations
 /// once at startup, before assembling. Ids are chain identity: never rename one.
+/// Registering under the id of a built-in component throws std::invalid_argument.
 class ComponentRegistry {
  public:
   static void register_engine(const std::string& id, EngineFactory make, bool grind_proof);

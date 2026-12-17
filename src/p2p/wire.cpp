@@ -1,10 +1,9 @@
 #include "aviary/wire.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::wire {
 
 namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-
 bool valid_type(std::uint8_t t) {
   return t >= static_cast<std::uint8_t>(MessageType::kHello) &&
          t <= static_cast<std::uint8_t>(MessageType::kAdmissionPresentation);

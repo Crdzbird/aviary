@@ -6,12 +6,9 @@
 #include <stdexcept>
 
 #include "durable.hpp"
+#include "../core/bytes.hpp"
 
 namespace aviary::storage {
-
-namespace {
-codec::ByteView view(const Bytes& b) { return codec::ByteView(b.data(), b.size()); }
-}  // namespace
 
 void FileStore::put(const std::string& key, codec::ByteView bytes) const {
   std::error_code ec;

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Every failure of the engine is an `AviaryError` with its reason as the message
+  and its kind in `code`, such as `AVIARY_NOT_FOUND` or `AVIARY_BAD_INPUT`. The
+  texts changed with it: compare `code`, not the message.
+- A node can drop old blocks: `node.prune(height)`, which never drops the newest.
+  Until now a long running node kept every block in memory. A credential gate
+  can forget the admissions of past epochs: `gate.forgetAdmissionsBefore(epoch)`.
 - Windows x64 and Intel Macs have a prebuilt engine.
 - `free()` can be called twice on every object, and an object dropped without
   `free()` is released when it is garbage collected. Callbacks are released

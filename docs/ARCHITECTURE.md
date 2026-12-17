@@ -487,7 +487,7 @@ aviary/
     node/         assembles a runnable node from a ChainSpec
   bridge/
     aviary_c.h          the C ABI every binding marshals over
-    aviary_c.cpp        exception isolation, bounds-checked length math
+    src/                one file per part of the ABI; abi.hpp isolates exceptions
     bindings/
       dart/                   dart:ffi binding (+ pub package)
       go/                     cgo binding (+ module)

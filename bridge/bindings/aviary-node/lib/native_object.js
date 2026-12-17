@@ -1,5 +1,6 @@
 'use strict';
 const koffi = require('koffi');
+const { failure } = require('./failure.js');
 
 /** Frees a native object and then the callbacks it could still have called. */
 function release(life) {
@@ -18,8 +19,8 @@ function callbackFailed(error) {
   process.emitWarning(error instanceof Error ? error : new Error(String(error)));
 }
 
-function own(object, type, pointer, refusal) {
-  if (!pointer) throw new Error(refusal);
+function own(object, type, pointer, what) {
+  if (!pointer) throw failure(what);
   object._life = { pointer, free: type._free, callbacks: new Map() };
   collected.register(object, object._life, object._life);
 }
@@ -31,13 +32,13 @@ function own(object, type, pointer, refusal) {
  * object passes a null handle, which the engine answers with an error or zero.
  */
 class NativeObject {
-  /** Owns pointer; throws refusal when the engine returned none. */
-  constructor(pointer, refusal) { own(this, new.target, pointer, refusal); }
+  /** Owns pointer, or throws the engine's reason when it returned none for what. */
+  constructor(pointer, what) { own(this, new.target, pointer, what); }
 
   /** An instance of this class around a pointer its constructor did not make. */
-  static _adopt(pointer, refusal) {
+  static _adopt(pointer, what) {
     const object = Object.create(this.prototype);
-    own(object, this, pointer, refusal);
+    own(object, this, pointer, what);
     return object;
   }
 

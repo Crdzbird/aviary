@@ -218,7 +218,7 @@ function treeSnapshot() {
   const snapshot = first.snapshot(); first.free();
   const second = bc.ChainTree.restore(spec, snapshot);
   assert(second.snapshot().equals(snapshot) && round(straight, 11).equals(round(second, 11)), 'a restored tree continues byte for byte');
-  throwsWith(() => bc.ChainTree.restore(spec, Buffer.concat([snapshot, Buffer.from([1])])), 'restore refused', 'trailing bytes refused');
+  throwsWith(() => bc.ChainTree.restore(spec, Buffer.concat([snapshot, Buffer.from([1])])), 'trailing bytes', 'trailing bytes refused');
   straight.free(); second.free();
 }
 
