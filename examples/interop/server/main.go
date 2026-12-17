@@ -6,7 +6,7 @@ import (
 	"log"
 	"net"
 
-	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+	bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 	pb "interop/gen"
 
 	"google.golang.org/grpc"

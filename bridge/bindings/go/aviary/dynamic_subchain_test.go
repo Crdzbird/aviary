@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+	bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 )
 
 // loadSubchainVectors reads vectors/subchain_v2_vectors.txt from the

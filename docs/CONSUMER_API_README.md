@@ -64,16 +64,16 @@ module github.com/Crdzbird/aviary-api
 
 go 1.24
 
-require github.com/Crdzbird/aviary/bridge/bindings/go v0.0.0-00010101000000-000000000000
+require github.com/Crdzbird/aviary/bridge/bindings/go/v2 v2.0.0
 
 // The sibling checkout.
-replace github.com/Crdzbird/aviary/bridge/bindings/go => ../aviary/bridge/bindings/go
+replace github.com/Crdzbird/aviary/bridge/bindings/go/v2 => ../aviary/bridge/bindings/go
 ```
 
 Import the package:
 
 ```go
-import bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+import bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 ```
 
 ## 3. Run
@@ -198,7 +198,7 @@ import (
 	"net/http"
 	"sync"
 
-	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+	bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 )
 
 type chain struct {

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+	bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 	pb "sentinel/gen"
 
 	"google.golang.org/grpc/codes"

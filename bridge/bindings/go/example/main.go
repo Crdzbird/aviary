@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+	bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 )
 
 func main() {

@@ -5,7 +5,7 @@ consensus, mempool, observability, light-client verification) plus
 EVM/Bitcoin/Solana interop, over a stable C ABI (`libaviary_c`) via cgo.
 
 ```go
-import bc "github.com/Crdzbird/aviary/bridge/bindings/go/aviary"
+import bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
 
 func main() {
     bc.Preload()                 // optional background warm-up - returns at once
@@ -173,7 +173,7 @@ A node keeps every block in memory; `node.Prune(height)` drops the old ones.
 ## Install
 
 ```bash
-go get github.com/Crdzbird/aviary/bridge/bindings/go@v1.0.0
+go get github.com/Crdzbird/aviary/bridge/bindings/go/v2@latest
 ```
 
 The binding is a cgo wrapper over a C library, so a fetched copy needs that

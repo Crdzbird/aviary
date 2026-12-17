@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking:** validators sign their proposals, and sign a prevote and a
+  precommit as different messages. A 2.0 validator refuses the messages of a
+  1.x one, so stop a network between two heights, upgrade every validator and
+  start it again. Blocks, certificates, proofs, snapshots and stored chains keep
+  their format: 2.0 reads what 1.x wrote, and light clients need no change.
+- A validator set whose total voting power exceeds 2^63-1 is refused.
 - Every failure of the engine is an `AviaryError` with its reason as the message
   and its kind in `code`, such as `AVIARY_NOT_FOUND` or `AVIARY_BAD_INPUT`. The
   texts changed with it: compare `code`, not the message.
