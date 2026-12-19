@@ -1,11 +1,24 @@
-# aviary (Node.js)
+# Aviary for Node.js
 
-Aviary for Node.js via [koffi](https://koffi.dev) FFI - a full DLT (ledger,
-BFT consensus, mempool, observability, light-client verification) plus
-EVM/Bitcoin/Solana interop.
+Aviary is a blockchain that runs inside your own program. It keeps a signed
+history that nobody can quietly change, and lets anyone check a single fact from
+it without having to trust you. The
+[guide](https://github.com/Crdzbird/aviary/blob/main/docs/GUIDE.md) explains every
+feature.
+
+## Install
+
+```bash
+npm install aviary-ledger
+```
+
+The package carries the engine for macOS and Linux (x64 and arm64) and Windows
+(x64), so there is nothing else to install.
+
+## Use
 
 ```js
-const bc = require('aviary');
+const bc = require('aviary-ledger');
 
 bc.preload();                       // optional: warm the native lib off-thread
                                     // (worker_thread). The API never needs await.
@@ -140,15 +153,3 @@ its archive on so `pendingAnchor` can build anchors from it, and
   to send; the peer answers with `policy.admissionAnswer(credential, wire)`
   and the verifier checks it with `gate.admissionGranted(epoch, nonce, answer,
   now)`, so only credential holders get past the handshake.
-
-## Install
-
-```bash
-npm install aviary-ledger
-```
-
-The package bundles the native engine for macOS and Linux (x64 and arm64)
-and Windows x64 under `prebuilds/`; `require('aviary-ledger')` finds it with no
-configuration. `AVIARY_DYLIB` still overrides the path for development
-builds. Releases are published from tags `aviary-ledger-vX.Y.Z` by the
-`Publish to pub.dev` workflow through npm trusted publishing.

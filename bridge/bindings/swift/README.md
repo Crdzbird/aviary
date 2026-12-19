@@ -1,11 +1,10 @@
 # Aviary for Swift
 
-The Swift binding wraps the Aviary C ABI: nodes, accounts and transfers,
-composable chains, subchains, light clients, chain trees, custody (key stores,
-portable and threshold accounts, key store backed signing), node snapshots,
-the push event hook, networking (`NetNode` over an application owned
-transport, `SecureSession` links) and the EVM, Bitcoin and Solana interop
-helpers.
+Aviary is a blockchain that runs inside your own program. It keeps a signed
+history that nobody can quietly change, and lets anyone check a single fact from
+it without having to trust you. The
+[guide](https://github.com/Crdzbird/aviary/blob/main/docs/GUIDE.md) explains every
+feature.
 
 ## Install
 
@@ -13,14 +12,13 @@ The package manifest is `Package.swift` at the repository root, so a
 dependency is one line:
 
 ```swift
-.package(url: "https://github.com/Crdzbird/aviary", from: "1.0.1"),
+.package(url: "https://github.com/Crdzbird/aviary", from: "2.0.0"),
 ```
 
 with the product `Aviary`. The engine, `AviaryC.xcframework`, downloads from
 the GitHub release named in the manifest and is verified by checksum. It is
-self contained: CipherBird is linked in and its symbols are private. Platforms: iOS 15 and macOS 12.
-Version 1.0.0's manifest asked for macOS 14 although its binaries run on
-macOS 12; 1.0.1 corrects that and ships the same binaries.
+self contained: CipherBird is linked in and its symbols are private. It runs on
+iOS 15 and macOS 12 or newer.
 
 ## Records, peering and admission
 
@@ -66,9 +64,6 @@ macOS 12; 1.0.1 corrects that and ships the same binaries.
   holders get past the handshake.
 
 ## Dynamic subchains and chain snapshots
-
-Unreleased: these calls need an `AviaryC` built from this branch, not the
-`swift-v1.0.0` binaries.
 
 - Dynamic policy: `Aviary.DynamicSubchainPolicy(threshold:registrars:)` with
   `Aviary.Registrar(scheme:publicKey:)`, committed with

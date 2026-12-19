@@ -63,6 +63,44 @@ are no longer page-locked (CipherBird#6).
 | Noise | Encrypt and decrypt a 1 KiB frame | 16.5 us | 16.6 us | 11.8 us |
 | SecureSession | Encrypt and decrypt a 1 KiB frame | 16.9 us | 16.8 us | 16.5 us |
 
+### What encryption costs
+
+- **Key store:** 44 us more per transfer to open the key inside the engine, and
+  one Argon2id derivation: 283 ms to create a store, 146 ms to unlock a saved one.
+- **Sealed mempool:** about five times the plain path. Each transaction has its own
+  X25519 and ML-KEM-768 encapsulation, and is 8.7 times larger on the wire.
+- **Encrypted links:** 1 to 2 percent of a height. Consensus spends its time on BLS
+  pairings, not on encryption.
+
+These are from before 2.0.0, which is faster.
+
+### Run it yourself
+
+On a connected Android device:
+
+```bash
+bash scripts/android/bench_paths.sh
+```
+
+On a desktop, then run `build/bench_paths`:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target bench_paths
+```
+
+## What the numbers are and are not
+
+- Single threaded and in process. There is no network, no disk and no
+  parallel signature verification; a deployment adds its transport and
+  storage costs and can verify signatures on other cores.
+- The transfer and record figures include the client side signing, so they
+  are the cost of the whole path, not of validation alone.
+- The mesh figure is dominated by BLS pairings: every validator verifies each
+  vote and the aggregated commit certificate. Empty blocks, so it is the floor
+  of consensus latency rather than a throughput figure.
+- Every run checks its own results (proofs verify, replay reaches the same
+  height, the mesh commits every height) and exits non zero otherwise.
+
 ## What changed in the engine
 
 - **One signature check per transaction.** The mempool, block building and

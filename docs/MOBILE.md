@@ -119,6 +119,17 @@ resource in the manifests of both Flutter plugins and of the Swift binding),
 and the dynamic xcframework build embeds it in every `AviaryC.framework`
 slice. Edit the source file and copy it to the targets when it changes.
 
+## Build options
+
+| Option | Use |
+|---|---|
+| `-DAVIARY_SANITIZE=ON` | AddressSanitizer and UBSan |
+| `-DAVIARY_SANITIZE_THREAD=ON` | ThreadSanitizer |
+| `-DAVIARY_BUILD_FUZZERS=ON` | libFuzzer harnesses for the codec, the snapshot decoder and the C interface |
+
+Release builds use link time optimization and drop unused code. CI holds the size
+of every engine to the budget in `scripts/release/engine_budgets.txt`.
+
 ## When the C ABI changes
 
 Push the change and run the Desktop engines workflow on the branch (`gh

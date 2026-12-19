@@ -3,7 +3,7 @@
 // The native library is bundled in this package under prebuilds/<platform>-<arch>/
 // and loaded automatically; consumers never provide a path:
 //
-//   const bc = require('aviary');
+//   const bc = require('aviary-ledger');
 //   const node = bc.newNode(1n);
 //   const { secret, address } = node.newAccount();
 //   node.credit(address, 1_000_000n);

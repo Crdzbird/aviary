@@ -1,47 +1,36 @@
 # aviary_dart
 
-Aviary is a ledger you embed in your own app or service. A chain runs
-in process, finalizes every block with BFT consensus, and lets anyone who
-holds only its 32 byte state root verify what it contains. Money is one use;
-the same engine keeps tamper evident application data. This package is the
-Dart API, driven over dart:ffi. Cryptography comes from the CipherBird
-engine.
+Aviary is a blockchain that runs inside your own app. It keeps a signed history
+that nobody can quietly change, and lets anyone check a single fact from it
+without having to trust you. There is no public network to join and no server to
+rent.
 
-## What you get
+This is the package for Dart programs and servers. For a Flutter app use
+[`aviary`](https://pub.dev/packages/aviary), which adds the engine for phones.
 
-- **Application records.** A signed key value store with owners, versions
-  and values up to 64 KiB, each provable on its own. Use it for audit logs,
-  asset and device registries, document notarization or shared app state.
-- **Transfers with instant finality.** Accounts with balances and nonces,
-  or UTXOs with multisig, finalized by Tendermint style rounds with BLS
-  commit certificates. A finalized block never reverts.
-- **Proofs and light clients.** Prove a balance or a record against a state
-  root. A light client follows a chain from its genesis validators, across
-  validator rotations, without running a full node.
-- **Networking you control.** A consensus node with no sockets and no
-  clock, so it runs over whatever transport the app picks, with Noise and
-  SecureSession encrypted links, signed peer records and credential gated
-  admission.
-- **Composable chains.** Choose the consensus engine (BFT, PoS, VRF PoS,
-  PoW), the state model and the proposer policy at genesis, plug in an
-  engine written in Dart, anchor subchains to a parent and drive whole
-  chain trees.
-- **Key custody.** A passphrase sealed key store that signs inside the
-  engine, portable encrypted accounts, threshold accounts and hybrid post
-  quantum signatures (Ed25519 plus ML-DSA-65).
-- **Privacy.** Sealed mempools that hide transactions until a block
-  includes them, and BBS membership credentials that admit a member without
-  revealing who it is.
-- **Interop.** The same keys derive Ethereum, Bitcoin and Solana addresses,
-  and the engine builds and signs real transactions for each.
-- **Operations.** Typed event streams, metrics, and snapshots that resume a
-  chain at once or replay it for an audit.
+## What you can do with it
 
-The same engine backs the Go, Node.js, JVM and Swift bindings, and every
-binding computes byte identical state.
+- **Store records you can prove.** Each record has an owner, a version and up to
+  64 KiB of any content. Made for audit logs, equipment registries, document
+  timestamps and shared app data.
+- **Move money between accounts.** A transfer is final as soon as its block is
+  written, and is never undone.
+- **Prove one fact.** Show a balance or a record to someone who knows only the
+  chain's 32 byte fingerprint. They do not have to trust you.
+- **Run several validators.** They vote on every block, over any connection your
+  app chooses, with encrypted links included.
+- **Follow a chain from a phone.** A light client checks the signatures without
+  storing the chain.
+- **Keep keys safe.** A key store signs inside the engine. Keys can also be split
+  between people, or combine classic and post quantum signatures.
+- **Connect chains.** Parent chains with subchains, and addresses and signed
+  transactions for Ethereum, Bitcoin and Solana.
+- **Stay private.** Encrypted pending transactions, and membership proofs that do
+  not say who the member is.
 
-Flutter apps should depend on `aviary` or `aviary_lite` instead; both bundle
-the engine for mobile and re-export this API.
+The [guide](https://github.com/Crdzbird/aviary/blob/main/docs/GUIDE.md) explains
+each one with examples. The Go, Node.js, Java and Swift packages run the same
+engine and compute exactly the same result.
 
 ## Install
 
@@ -50,70 +39,9 @@ dependencies:
   aviary_dart: ^2.0.0
 ```
 
-The package's build hook (`hook/build.dart`) bundles the engine as a code
-asset. `dart build cli` therefore produces a bundle that carries
-`libaviary_c` in `bundle/lib` and runs on any machine with no package config
-and no setup; `dart run`, `dart test` and `flutter build` load the same
-asset. `dart compile exe` does not run build hooks, so use `dart build cli`
-for executables. `Aviary.loadedFrom` reports which library was opened, and
-`AVIARY_DYLIB` set to a library path overrides the lookup for testing.
-
-The package carries the engine of every desktop platform under
-`native/<os>-<arch>`, and only the one of the target ends up in the app. On
-macOS the hook skips it when the application depends on the `aviary` or
-`aviary_lite` plugin, because those link the engine into the app themselves
-and a second copy would be dead weight.
-
-## Linux and Windows engines
-
-There are three engines: `libaviary_c-linux-x64.so`,
-`libaviary_c-linux-arm64.so` and `aviary_c-windows-x64.dll`. None is built by
-hand. The Desktop engines workflow (`.github/workflows/desktop-engines.yml`)
-builds each one on its own operating system, runs the C++ suite against the
-same build, checks that it exports exactly the functions of `aviary_c.h` and
-needs nothing beyond the system C library, and attests it.
-`scripts/release/desktop_engines.sh pin` verifies the attestation, places the
-files in the packages and records the run and the SHA-256 of each file beside
-the script; CI refuses any other file.
-
-Each engine is self contained. CipherBird is linked in from the static
-archive its own CI builds and attests, taken from the CipherBird release
-pinned in `cmake/cipherbird_pin.cmake` and refused at configure time unless
-its SHA-256 matches; its symbols stay out of the engine's export table, so
-the engine never clashes with the `cipherbird` package's library in the
-same process. libstdc++ and libgcc (and winpthread on Windows) are linked
-in as well.
-
-The package carries the engines, so a build downloads nothing and needs no
-C++ toolchain. Only the engine of the target platform ends up in the app.
-
-In a checkout of this repository (a `path` or `git` dependency) an app can
-ask for a build of the C++ sources instead, in its own `pubspec.yaml`:
-
-```yaml
-hooks:
-  user_defines:
-    aviary_dart:
-      engine: source        # default: bundled
-```
-
-### Requirements
-
-To run an app (end users): nothing to install.
-
-| Target | Runs on |
-|---|---|
-| Linux x64, Linux arm64 | glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) |
-| Windows x64 | Windows 10 or 11, x64 (the Universal C Runtime ships with them) |
-
-To build an app: nothing beyond the Dart or Flutter SDK. Only `engine:
-source` needs network access to the CipherBird release on the first build,
-CMake 3.20 or newer, Ninja, and a C++20 compiler: GCC 12 or newer on Linux
-(or a Clang with libstdc++ 12 or newer), and on Windows MinGW-w64 from MSYS2
-UCRT64 (`pacman -S mingw-w64-ucrt-x86_64-toolchain
-mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja`) with its
-`ucrt64\bin` on `PATH`, because CipherBird's Windows archive is a MinGW
-archive that MSVC cannot link.
+The engine for macOS, Linux, Windows and the web is inside the package, so there
+is nothing else to install. To build an executable use `dart build cli`; `dart
+compile exe` leaves the engine out.
 
 ## Use
 
@@ -180,10 +108,9 @@ final signature = bc.signWithShares([shares[0], shares[2]], 'pay'.utf8Bytes);
 - Mixtures: `makeBlueprint`, `buildGenesis`, `assembleChain`, `Chain`.
 - Foreign components: `registerEngine`, `registerProposer`.
 - Subchains: registrations, policies, anchors, `verifySubchainProof`.
-- Unreleased, needs an engine built from source: children registered after
-  genesis (`encodeDynamicSubchainPolicy`, `signOp`, `proposeSubchain`), child
-  proofs (`childProof`, `verifyChildProof`) and chain snapshots
-  (`Chain.snapshot`, `restoreChain`).
+- Children added after genesis: `encodeDynamicSubchainPolicy`, `signOp`,
+  `proposeSubchain`, `childProof`, `verifyChildProof`.
+- Chain snapshots: `Chain.snapshot`, `restoreChain`.
 - Validator rotation: `Chain.scheduleValidators`, `Chain.validators`.
 - Light clients: `newLightClient`, `acceptSkipping`, `syncTo`.
 - Networking: `newNetNode`, `NetNode`, `PeerMesh`, `SecureSession`,
@@ -346,11 +273,17 @@ returns any archived block.
 
 ```dart
 final path = '${appDocuments.path}/chain.bin';
-final node = await bc.restoreNodeFrom(path) ?? bc.createNode(7);
-node.fundAccount(1000);
+var node = await bc.restoreNodeFrom(path);
+if (node == null) {
+  node = bc.createNode(7);
+  node.fundAccount(1000);
+}
 node.commit();
 await node.saveTo(path);
 ```
+
+`fundAccount` with an amount works only before the first block; after that, use
+transfers.
 
 ## Lifecycle and errors
 
@@ -364,6 +297,73 @@ release at the end of a scope. Errors are `AviaryException` with a
 `notFound`, `outOfMemory`, `failure`) and the engine's reason. A node keeps
 every block in memory; `node.prune(height)` drops the old ones. The Argon2 bound custody calls have `Async` variants that run
 on a worker isolate.
+
+## How the engine is loaded
+
+The package's build hook (`hook/build.dart`) bundles the engine as a code
+asset. `dart build cli` therefore produces a bundle that carries
+`libaviary_c` in `bundle/lib` and runs on any machine with no package config
+and no setup; `dart run`, `dart test` and `flutter build` load the same
+asset. `dart compile exe` does not run build hooks, so use `dart build cli`
+for executables. `Aviary.loadedFrom` reports which library was opened, and
+`AVIARY_DYLIB` set to a library path overrides the lookup for testing.
+
+The package carries the engine of every desktop platform under
+`native/<os>-<arch>`, and only the one of the target ends up in the app. On
+macOS the hook skips it when the application depends on the `aviary` or
+`aviary_lite` plugin, because those link the engine into the app themselves
+and a second copy would be dead weight.
+
+## Linux and Windows engines
+
+There are three engines: `libaviary_c-linux-x64.so`,
+`libaviary_c-linux-arm64.so` and `aviary_c-windows-x64.dll`. None is built by
+hand. The Desktop engines workflow (`.github/workflows/desktop-engines.yml`)
+builds each one on its own operating system, runs the C++ suite against the
+same build, checks that it exports exactly the functions of `aviary_c.h` and
+needs nothing beyond the system C library, and attests it.
+`scripts/release/desktop_engines.sh pin` verifies the attestation, places the
+files in the packages and records the run and the SHA-256 of each file beside
+the script; CI refuses any other file.
+
+Each engine is self contained. CipherBird is linked in from the static
+archive its own CI builds and attests, taken from the CipherBird release
+pinned in `cmake/cipherbird_pin.cmake` and refused at configure time unless
+its SHA-256 matches; its symbols stay out of the engine's export table, so
+the engine never clashes with the `cipherbird` package's library in the
+same process. libstdc++ and libgcc (and winpthread on Windows) are linked
+in as well.
+
+The package carries the engines, so a build downloads nothing and needs no
+C++ toolchain. Only the engine of the target platform ends up in the app.
+
+In a checkout of this repository (a `path` or `git` dependency) an app can
+ask for a build of the C++ sources instead, in its own `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    aviary_dart:
+      engine: source        # default: bundled
+```
+
+### Requirements
+
+To run an app (end users): nothing to install.
+
+| Target | Runs on |
+|---|---|
+| Linux x64, Linux arm64 | glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) |
+| Windows x64 | Windows 10 or 11, x64 (the Universal C Runtime ships with them) |
+
+To build an app: nothing beyond the Dart or Flutter SDK. Only `engine:
+source` needs network access to the CipherBird release on the first build,
+CMake 3.20 or newer, Ninja, and a C++20 compiler: GCC 12 or newer on Linux
+(or a Clang with libstdc++ 12 or newer), and on Windows MinGW-w64 from MSYS2
+UCRT64 (`pacman -S mingw-w64-ucrt-x86_64-toolchain
+mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja`) with its
+`ucrt64\bin` on `PATH`, because CipherBird's Windows archive is a MinGW
+archive that MSVC cannot link.
 
 ## Testing
 

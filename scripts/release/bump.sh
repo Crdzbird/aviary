@@ -20,6 +20,7 @@ sed -i '' -E "s/^(project\\([a-z_]+ VERSION )[0-9.]+/\\1$V/" "$ROOT"/bridge/bind
 for p in README.md bridge/bindings/dart/README.md bridge/bindings/aviary/README.md bridge/bindings/aviary_lite/README.md; do
   sed -i '' -E "s/(aviary(_dart|_lite)?: \\^)[0-9.]+/\\1$V/" "$ROOT/$p"
 done
+sed -i '' -E "s|(Crdzbird/aviary\", from: \")[0-9.]+|\\1$V|" "$ROOT/README.md" "$ROOT/Package.swift" "$ROOT/bridge/bindings/swift/README.md"
 sed -i '' "s/^Version: .*/Version: $V/" "$ROOT/bridge/bindings/go/aviary/aviary_c.pc.in"
 sed -i '' -E "s/aviary-[0-9.]+\\.jar/aviary-$V.jar/" "$ROOT/bridge/bindings/jvm/README.md"
 for c in bridge/bindings/dart/CHANGELOG.md bridge/bindings/aviary/CHANGELOG.md bridge/bindings/aviary_lite/CHANGELOG.md bridge/bindings/aviary-node/CHANGELOG.md bridge/bindings/go/CHANGELOG.md; do

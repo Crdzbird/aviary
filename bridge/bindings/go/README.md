@@ -1,8 +1,21 @@
-# Aviary - Go binding
+# Aviary for Go
 
-Idiomatic Go bindings for Aviary, a distributed-ledger core (ledger, BFT
-consensus, mempool, observability, light-client verification) plus
-EVM/Bitcoin/Solana interop, over a stable C ABI (`libaviary_c`) via cgo.
+Aviary is a blockchain that runs inside your own program. It keeps a signed
+history that nobody can quietly change, and lets anyone check a single fact from
+it without having to trust you. The
+[guide](https://github.com/Crdzbird/aviary/blob/main/docs/GUIDE.md) explains every
+feature.
+
+## Install
+
+```bash
+go get github.com/Crdzbird/aviary/bridge/bindings/go/v2@latest
+```
+
+The module carries the engine, so there is nothing else to install. It needs cgo
+and a C++ compiler; see [Building and linking](#building--linking).
+
+## Use
 
 ```go
 import bc "github.com/Crdzbird/aviary/bridge/bindings/go/v2/aviary"
@@ -171,21 +184,7 @@ A node keeps every block in memory; `node.Prune(height)` drops the old ones.
   `CredentialGate.AdmissionGranted(epoch, nonce, answer, now)`, so only
   credential holders get past the handshake.
 
-## Install
+## Working on this repository
 
-```bash
-go get github.com/Crdzbird/aviary/bridge/bindings/go/v2@latest
-```
-
-The binding is a cgo wrapper over a C library, so a fetched copy needs that
-library available through pkg-config: install `libaviary_c` with its `.pc` file
-(`bridge/bindings/go/aviary/aviary_c.pc.in` is the template) and build with
-
-```bash
-go build -tags aviary_pkgconfig ./...
-```
-
-Inside this repository the root `go.work` puts the binding and the example
-servers in one workspace, so plain
-`go build` and `go test` link the development build in `build/` without any
-tags.
+The root `go.work` puts the binding and the example servers in one workspace. To
+link an engine you built in `build/`, use `-tags aviary_shared`.
