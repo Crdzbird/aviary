@@ -24,8 +24,8 @@ import Foundation
 // checkout sets AVIARY_LOCAL_XCFRAMEWORKS=1 to use the one
 // scripts/apple/stage_swift.sh assembles in bridge/bindings/swift/Vendor. The manifest lives at the repository root
 // because SwiftPM resolves git URL dependencies from there.
-let releaseBase = "https://github.com/Crdzbird/aviary/releases/download/swift-v1.0.0"
-let aviaryChecksum = "40ec76f1dfd6cd759900c49055de0ccb0788acd6002bbde6e67ddf8b2c3154ae"
+let releaseBase = "https://github.com/Crdzbird/aviary/releases/download/swift-v2.0.0"
+let aviaryChecksum = "b7ee65da750824c893685e2c770e9a0a1efaf03ecca34b3059a84c1b2fe462b0"
 let useLocal = ProcessInfo.processInfo.environment["AVIARY_LOCAL_XCFRAMEWORKS"] != nil
 
 let aviaryBinary: Target = useLocal
