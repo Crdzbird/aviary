@@ -1,47 +1,36 @@
 # aviary
 
-Aviary is a ledger you embed in your own app or service. A chain runs
-in process, finalizes every block with BFT consensus, and lets anyone who
-holds only its 32 byte state root verify what it contains. Money is one use;
-the same engine keeps tamper evident application data. This package is
-Aviary for Flutter. The engine ships inside the plugin with everything it
-needs, so there is nothing else to install.
+Aviary is a blockchain that runs inside your own app. It keeps a signed history
+that nobody can quietly change, and lets anyone check a single fact from it
+without having to trust you. There is no public network to join and no server to
+rent.
 
-## What you get
+This is the package for Flutter: Android, iOS, macOS, Linux and Windows. The engine
+is included, so there is nothing else to install.
 
-- **Application records.** A signed key value store with owners, versions
-  and values up to 64 KiB, each provable on its own. Use it for audit logs,
-  asset and device registries, document notarization or shared app state.
-- **Transfers with instant finality.** Accounts with balances and nonces,
-  or UTXOs with multisig, finalized by Tendermint style rounds with BLS
-  commit certificates. A finalized block never reverts.
-- **Proofs and light clients.** Prove a balance or a record against a state
-  root. A light client follows a chain from its genesis validators, across
-  validator rotations, without running a full node.
-- **Networking you control.** A consensus node with no sockets and no
-  clock, so it runs over whatever transport the app picks, with Noise and
-  SecureSession encrypted links, signed peer records and credential gated
-  admission.
-- **Composable chains.** Choose the consensus engine (BFT, PoS, VRF PoS,
-  PoW), the state model and the proposer policy at genesis, plug in an
-  engine written in Dart, anchor subchains to a parent and drive whole
-  chain trees.
-- **Key custody.** A passphrase sealed key store that signs inside the
-  engine, portable encrypted accounts, threshold accounts and hybrid post
-  quantum signatures (Ed25519 plus ML-DSA-65).
-- **Privacy.** Sealed mempools that hide transactions until a block
-  includes them, and BBS membership credentials that admit a member without
-  revealing who it is.
-- **Interop.** The same keys derive Ethereum, Bitcoin and Solana addresses,
-  and the engine builds and signs real transactions for each.
-- **Operations.** Typed event streams, metrics, and snapshots that resume a
-  chain at once or replay it for an audit.
+## What you can do with it
 
-The same engine backs the Go, Node.js, JVM and Swift bindings, and every
-binding computes byte identical state.
+- **Store records you can prove.** Each record has an owner, a version and up to
+  64 KiB of any content. Made for audit logs, equipment registries, document
+  timestamps and shared app data.
+- **Move money between accounts.** A transfer is final as soon as its block is
+  written, and is never undone.
+- **Prove one fact.** Show a balance or a record to someone who knows only the
+  chain's 32 byte fingerprint. They do not have to trust you.
+- **Run several validators.** They vote on every block, over any connection your
+  app chooses, with encrypted links included.
+- **Follow a chain from a phone.** A light client checks the signatures without
+  storing the chain.
+- **Keep keys safe.** A key store signs inside the engine. Keys can also be split
+  between people, or combine classic and post quantum signatures.
+- **Connect chains.** Parent chains with subchains, and addresses and signed
+  transactions for Ethereum, Bitcoin and Solana.
+- **Stay private.** Encrypted pending transactions, and membership proofs that do
+  not say who the member is.
 
-`aviary_lite` carries the same engine under another name; an app needs only
-one of the two.
+The [guide](https://github.com/Crdzbird/aviary/blob/main/docs/GUIDE.md) explains
+each one with examples. The Go, Node.js, Java and Swift packages run the same
+engine and compute exactly the same result.
 
 ## Install
 
@@ -59,6 +48,7 @@ off the UI isolate.
 
 ```dart
 import 'package:aviary/aviary.dart';
+import 'package:flutter/material.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

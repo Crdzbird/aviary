@@ -13,7 +13,7 @@
 // Slices: iOS 15+ device (arm64), iOS simulator (arm64), macOS 12+ (arm64, x86_64).
 //
 // Usage from another package:
-//     dependencies: [ .package(url: "https://github.com/Crdzbird/aviary", from: "1.0.1") ]
+//     dependencies: [ .package(url: "https://github.com/Crdzbird/aviary", from: "2.0.0") ]
 //     .product(name: "Aviary", package: "Aviary")
 // then `import Aviary`.
 import PackageDescription
