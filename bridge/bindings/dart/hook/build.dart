@@ -1,11 +1,10 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:aviary_dart/src/hook/desktop_engine.dart';
+import 'package:aviary_dart/src/hook/engine_target.dart';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
-
-import 'src/desktop_engine.dart';
-import 'src/engine_target.dart';
 
 /// The Flutter plugins that link the macOS engine into the app through their
 /// own xcframeworks.
