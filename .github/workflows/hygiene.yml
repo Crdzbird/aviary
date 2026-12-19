@@ -23,6 +23,12 @@ jobs:
         run: |
           n="$(git ls-files | grep 'aviary_c\.h$' | xargs md5sum | awk '{print $1}' | sort -u | wc -l)"
           if [ "$n" != "1" ]; then git ls-files | grep 'aviary_c\.h$' | xargs md5sum; exit 1; fi
+      # pub.dev refuses a package with any other Dart file under hook/, and
+      # the dry run does not say so.
+      - name: Hook directories hold only what pub.dev accepts
+        run: |
+          bad="$(git ls-files | grep -E '^bridge/bindings/[^/]+/hook/.*\.dart$' | grep -vE '/hook/(build|link)\.dart$' || true)"
+          if [ -n "$bad" ]; then echo "move these out of hook/:"; echo "$bad"; exit 1; fi
       - name: Engines within their size budgets
         run: bash scripts/release/check_sizes.sh
       - name: Desktop engines are the pinned ones

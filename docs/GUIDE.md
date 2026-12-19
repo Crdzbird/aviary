@@ -1,8 +1,8 @@
 # Guide
 
 Every feature of Aviary, with examples in Dart. The other languages have the same
-functions under the same names. If you are new here, start with the
-[README](../README.md): it explains the words used below.
+functions, named in their own style; each package page lists its names. If you are
+new here, start with the [README](../README.md): it explains the words used below.
 
 1. [Ledger and finality](#ledger-and-finality)
 2. [Application records](#application-records)

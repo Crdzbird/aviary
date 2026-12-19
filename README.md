@@ -83,7 +83,8 @@ needs only one of the two.
 ## Common tasks
 
 These examples are in Dart and use the `aviary`, `node`, `alice` and `bob` of the
-first one. The other languages have the same functions under the same names.
+first one. The other languages have the same functions, named in their own style:
+`createNode` is `NewNode` in Go, `newNode` in Node.js and `makeNode` in Swift.
 
 ### Store your own data
 

@@ -3,10 +3,9 @@ library;
 
 import 'dart:io';
 
+import 'package:aviary_dart/src/hook/engine_target.dart';
 import 'package:code_assets/code_assets.dart';
 import 'package:test/test.dart';
-
-import '../hook/src/engine_target.dart';
 
 void main() {
   test('every desktop target names a library this package ships', () {
