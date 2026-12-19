@@ -48,7 +48,7 @@ void mesh(Aviary bc) {
   );
   net.advance();
   check(nodes[3].replayLog().isEmpty, 'advance restarts a follower log');
-  check(nodes[0].replayLog().isNotEmpty, 'proposer logs its new proposal');
+  check(nodes[1].replayLog().isNotEmpty, 'the next validator proposes');
   check(!nodes[0].committed, 'new height is open');
   check(net.settle(validators: validators), 'second height commits');
   check(nodes.every((n) => n.height == 2), 'second height committed');
