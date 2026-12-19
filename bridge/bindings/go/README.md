@@ -147,9 +147,10 @@ A node keeps every block in memory; `node.Prune(height)` drops the old ones.
   ML-DSA-65 together in the version 2 envelope.
 - Networked records: on a record model network `NetNode.Record`,
   `NetNode.RecordNonce` and `NetNode.ProveRecord` answer on every node,
-  observers included. A proposer includes the list given to `SetTransactions`;
-  the list is cleared when the height commits, so set the next height's list
-  after the commit and before `Advance`.
+  observers included. A proposer includes the list given to `SetTransactions`.
+  Validators take turns, one height each, so give the list to all of them. It
+  is cleared when the height commits: set the next height's list after the
+  commit and before `Advance`.
 - In process meshes: `NewPeerMesh(nodes...)` with `Link`, `LinkAll`, `Start`,
   `Advance`, `Step` and `Settle(validators...)` relay in emission order and
   fire timeouts only when nothing is pending, for tests and single process

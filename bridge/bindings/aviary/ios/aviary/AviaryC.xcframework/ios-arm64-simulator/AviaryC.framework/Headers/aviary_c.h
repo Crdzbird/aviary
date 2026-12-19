@@ -1099,6 +1099,8 @@ AVIARY_API AviaryNetNode aviary_net_node_new(const uint8_t* genesis, size_t gene
                                              uint64_t timestamp);
 AVIARY_API void aviary_net_node_add_peer(AviaryNetNode n, uint32_t peer);
 /** Encoded transactions as a blob list [count u32]([len u32][tx])*. 1 ok, 0 malformed.
+ *  Validators take turns to propose, one height each, so give every validator
+ *  the pending transactions: a list only one node holds waits for its turn.
  *  Cleared when the height commits: set the next height's list after the
  *  commit and before aviary_net_node_advance, which proposes it. */
 AVIARY_API int aviary_net_node_set_transactions(AviaryNetNode n, const uint8_t* txs, size_t txs_len);

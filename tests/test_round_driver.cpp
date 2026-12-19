@@ -41,6 +41,7 @@ struct Net {
   std::set<std::uint32_t> correct;
   std::deque<std::pair<std::uint32_t, wire::ConsensusMsg>> queue;  // (from, msg)
   std::set<std::tuple<std::uint32_t, int, std::uint32_t>> timeouts;  // (round, step, owner)
+  std::map<std::uint64_t, std::vector<std::uint32_t>> proposers;     // height -> who proposed, in order
 
   static ValidatorSet make_vset(std::uint32_t n) {
     std::vector<Validator> vs;
@@ -63,7 +64,10 @@ struct Net {
   }
 
   void apply(std::uint32_t from, const RoundDriver::Output& out) {
-    for (const auto& m : out.broadcasts) queue.push_back({from, wire::as_consensus(m)});
+    for (const auto& m : out.broadcasts) {
+      queue.push_back({from, wire::as_consensus(m)});
+      if (const wire::ConsensusMsg& msg = queue.back().second; msg.kind == 0) proposers[msg.height].push_back(from);
+    }
     for (const auto& t : out.timeouts) timeouts.insert({t.round, static_cast<int>(t.step), from});
   }
 
@@ -186,20 +190,66 @@ int main() {
     }
   }
 
+  std::printf("== the turn to propose moves with the height and the round ==\n");
+  {
+    for (std::uint32_t i = 0; i < 4; ++i) {
+      CHECK(round_proposer(1, i, 4) == i);
+      CHECK(round_proposer(1 + i, 0, 4) == i);
+      CHECK(round_proposer(9 + i, 0, 4) == i);
+    }
+    CHECK(round_proposer(4, 1, 4) == 0);
+    CHECK(round_proposer(7, 3, 1) == 0);
+    CHECK(round_proposer(UINT64_MAX, 0, 4) == 2);
+    CHECK(round_proposer(UINT64_MAX, UINT32_MAX, 4) == 1);
+    CHECK(round_proposer(UINT64_MAX, UINT32_MAX, UINT32_MAX) < UINT32_MAX);
+  }
+
+  std::printf("== every validator leads its share of the heights ==\n");
+  {
+    Net net(4, alice_addr);
+    net.run();
+    for (std::uint64_t h = 2; h <= 8; ++h) net.advance_all();
+    for (std::uint64_t h = 1; h <= 8; ++h) {
+      CHECK(net.ledgers[0]->tip().height == 8);
+      CHECK(net.proposers[h] == std::vector<std::uint32_t>{static_cast<std::uint32_t>((h - 1) % 4)});
+    }
+    for (std::uint32_t i = 0; i < 4; ++i) CHECK(net.drv[i]->round() == 0);
+  }
+
+  std::printf("== a proposal out of turn is refused ==\n");
+  {
+    Net net(4, alice_addr);
+    net.run();
+    net.queue.clear();
+    for (std::uint32_t i = 0; i < 4; ++i) net.apply(i, net.drv[i]->advance());
+    CHECK(net.queue.size() == 1 && net.queue.front().first == 1);
+    const wire::ConsensusMsg proposal = net.queue.front().second;
+    wire::ConsensusMsg early = proposal;
+    early.sender = 0;
+    const Bytes signing = proposal_signing_bytes(kChain, 2, 0, early.block_id, -1, 0);
+    early.signature = crypto::bls_sign(view(signing), view(bls(0x50).secret_key));
+    using Verdict = RoundDriver::Output::Verdict;
+    CHECK(net.drv[2]->deliver(early).verdict == Verdict::kDropped);
+    CHECK(net.drv[2]->deliver(proposal).verdict == Verdict::kAccepted);
+  }
+
   std::printf("== multi-height with a rotating faulty proposer still chains ==\n");
   {
     Net net(4, alice_addr);
-    // Validator that is silent this run is index 3 (never the round-0 proposer of
-    // heights 1..3, but exercises consensus with only 3 of 4 live).
+    // Validator 3 is silent. Its turn comes at height 4, which takes a second
+    // round; the other heights need one.
     net.correct.erase(3);
     net.run();
-    for (std::uint64_t h = 2; h <= 3; ++h) net.advance_all();
+    for (std::uint64_t h = 2; h <= 5; ++h) {
+      net.advance_all();
+      CHECK(net.drv[0]->round() == (h == 4 ? 1u : 0u));
+    }
     bool ok = true;
     for (std::uint32_t i : net.correct) {
       ok &= net.drv[i]->committed();
-      ok &= net.ledgers[i]->tip().height == 3;
+      ok &= net.ledgers[i]->tip().height == 5;
     }
-    CHECK_MSG(ok, "3-of-4 validators chained three heights");
+    CHECK_MSG(ok, "3-of-4 validators chained five heights, one of them in a second round");
   }
 
   std::printf("== 7 validators, silent minority (f=2): the 5 honest commit ==\n");

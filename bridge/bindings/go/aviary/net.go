@@ -78,7 +78,7 @@ func (n *NetNode) AddPeer(peer uint32) { C.aviary_net_node_add_peer(n.h, C.uint3
 
 // SetTransactions sets the encoded transactions this node proposes at the
 // current height; cleared when it commits, so set the next height's list
-// before Advance.
+// before Advance. Validators take turns, so give the list to all of them.
 func (n *NetNode) SetTransactions(encodedTxs [][]byte) error {
 	blob := encodeBlobList(encodedTxs)
 	defer pin()()

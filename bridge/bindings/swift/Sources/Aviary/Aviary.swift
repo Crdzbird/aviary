@@ -1278,6 +1278,7 @@ extension Aviary {
         /// dropped, timeouts fired, peers banned.
         public func metrics() throws -> String { try consumeString(aviary_net_node_metrics(h), "net_node_metrics") }
         /// Encoded transactions this node proposes at the current height; cleared when it commits, so set the next height's list before `advance`.
+        /// Validators take turns, so give the list to all of them.
         public func setTransactions(_ encodedTxs: [Data]) throws {
             let blob = Aviary.blobList(encodedTxs)
             if blob.withC({ p, l in aviary_net_node_set_transactions(h, p, l) }) != 1 {

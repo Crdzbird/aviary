@@ -70,6 +70,11 @@ class ValidatorSet {
   std::uint64_t total_power_ = 0;
 };
 
+/// The index of the validator that proposes in [round] of [height]: the turn
+/// moves on by one with every height and every round, so that validators share
+/// the proposing evenly. Heights count from 1. [validators] must not be zero.
+std::uint32_t round_proposer(std::uint64_t height, std::uint32_t round, std::uint32_t validators);
+
 /// Canonical bytes a validator signs for a precommit. Binds chain/height/round/
 /// block id AND the validator index (-> distinct message per signer).
 Bytes vote_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
