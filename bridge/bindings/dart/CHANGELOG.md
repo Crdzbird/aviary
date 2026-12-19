@@ -7,6 +7,11 @@
   1.x one, so stop a network between two heights, upgrade every validator and
   start it again. Blocks, certificates, proofs, snapshots and stored chains keep
   their format: 2.0 reads what 1.x wrote, and light clients need no change.
+- **Breaking:** validators take turns to propose. The first proposer moves on by
+  one with every height, where validator 0 used to open all of them. Give
+  pending transactions to every validator: a list only one of them holds waits
+  for its turn. A validator that is offline now delays the heights of its turn
+  only.
 - A validator set whose total voting power exceeds 2^63-1 is refused.
 - Every failure carries the engine's reason and its kind. `AviaryStatus` gains
   `notFound` and `outOfMemory`. Where a call threw a `StateError` or a fixed

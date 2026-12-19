@@ -331,6 +331,10 @@ class ConsensusEngine {
 
 - **Round-based** propose -> pre-vote -> pre-commit -> commit over a known validator
   set with voting power.
+- **Proposer:** validator `(height - 1 + round) mod n`. The turn moves on by one
+  with every height and every round, so validators share the proposing evenly and
+  one that is offline delays the heights of its turn only. The certificate does
+  not record the proposer, so a light client does not depend on the rule.
 - **Deterministic instant finality:** a committed block is final - **no reorgs**.
   Fork choice is trivial (the committed chain); safety is the priority.
 - **Safety:** `f < n/3` Byzantine tolerance. Locking + the pre-commit rule prevent

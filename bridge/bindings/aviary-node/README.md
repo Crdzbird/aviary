@@ -118,9 +118,10 @@ its archive on so `pendingAnchor` can build anchors from it, and
   ML-DSA-65 together in the version 2 envelope.
 - Networked records: on a record model network `netNode.record`,
   `netNode.recordNonce` and `netNode.proveRecord` answer on every node,
-  observers included. A proposer includes the list given to `setTransactions`;
-  the list is cleared when the height commits, so set the next height's list
-  after the commit and before `advance`.
+  observers included. A proposer includes the list given to `setTransactions`.
+  Validators take turns, one height each, so give the list to all of them. It
+  is cleared when the height commits: set the next height's list after the
+  commit and before `advance`.
 - In process meshes: `new PeerMesh(nodes)` with `link`, `linkAll`, `start`,
   `advance`, `step` and `settle(validators)` relay in emission order and fire
   timeouts only when nothing is pending, for tests and single process

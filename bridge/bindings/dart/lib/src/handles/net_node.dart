@@ -25,7 +25,8 @@ final class NetNode extends _NativeHandle {
 
   /// The encoded transactions this node includes when it proposes at the
   /// current height; cleared when it commits, so set the next height's list
-  /// before [advance]. Throws on a malformed transaction.
+  /// before [advance]. Validators take turns, so give the list to all of them.
+  /// Throws on a malformed transaction.
   void setTransactions(List<Uint8List> encodedTxs) {
     final blob = _blobList(encodedTxs);
     final ok = _scoped(

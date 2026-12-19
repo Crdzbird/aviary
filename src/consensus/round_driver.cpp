@@ -11,7 +11,7 @@ RoundStateMachine::Config RoundDriver::make_config() {
   cfg.me = me_;
   cfg.validators = &vset_;
   const std::uint32_t n = static_cast<std::uint32_t>(vset_.size());
-  cfg.proposer = [n](std::uint32_t round) { return n == 0 ? 0 : round % n; };
+  cfg.proposer = [n, height = height_](std::uint32_t round) { return round_proposer(height, round, n); };
   cfg.get_value = [this]() { return get_value(); };
   cfg.valid = [this](const Hash& id) { return valid(id); };
   cfg.finalizable = [this](const Hash& id) { return applicable(id); };
@@ -180,7 +180,8 @@ bool RoundDriver::signed_by_sender(const wire::ConsensusMsg& msg, const Bytes& s
 }
 
 RoundDriver::Output RoundDriver::accept_proposal(Origin origin, const wire::ConsensusMsg& msg) {
-  if (msg.sender != msg.round % vset_.size()) return dropped();  // not this round's proposer
+  const std::uint32_t turn = round_proposer(height_, msg.round, static_cast<std::uint32_t>(vset_.size()));
+  if (msg.sender != turn) return dropped();
   if (!msg.has_value || msg.block.empty()) return dropped();     // an honest proposer always sends the block
   if (msg.valid_round < -1 || msg.valid_round >= static_cast<std::int64_t>(msg.round)) return dropped();
   if (sm_.has_proposal(msg.round, msg.block_id, msg.valid_round)) return dropped();

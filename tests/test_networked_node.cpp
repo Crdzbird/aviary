@@ -161,7 +161,7 @@ int main() {
     tx.chain_id = kChain;
     tx.body = AccountStateMachine::encode_transfer({0, bob_addr, 250});
     sign_transaction(tx, ed(1));
-    net.nodes[0]->set_transactions({tx});  // node 0 proposes at round 0
+    net.nodes[0]->set_transactions({tx});  // node 0 proposes at height 1
     auto all_committed = [&] {
       for (std::uint32_t i = 0; i < 4; ++i)
         if (!net.nodes[i]->committed()) return false;

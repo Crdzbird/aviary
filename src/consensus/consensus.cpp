@@ -93,6 +93,11 @@ ValidatorSet ValidatorSet::decode_all(codec::ByteView bytes) {
   return ValidatorSet(std::move(vs));
 }
 
+std::uint32_t round_proposer(std::uint64_t height, std::uint32_t round, std::uint32_t validators) {
+  const std::uint64_t first = (height == 0 ? 0 : height - 1) % validators;
+  return static_cast<std::uint32_t>((first + round) % validators);
+}
+
 Bytes vote_signing_bytes(std::uint64_t chain_id, std::uint64_t height,
                          std::uint32_t round, const Hash& block_id,
                          std::uint32_t validator_index) {

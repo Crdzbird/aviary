@@ -1442,7 +1442,7 @@ public final class Aviary implements AutoCloseable {
         private final NativeHandle h;
         private NetNode(long raw) { h = new NativeHandle(raw, netFree); }
         public void addPeer(int peer) { try { netAddPeer.invoke(h, peer); } catch (Throwable t) { throw failure(t); } }
-        /** Encoded transactions this node proposes at the current height; cleared when it commits, so set the next height's list before advance. */
+        /** Encoded transactions this node proposes at the current height; cleared when it commits, so set the next height's list before advance. Validators take turns, so give the list to all of them. */
         public void setTransactions(byte[][] encodedTxs) {
             byte[] blob = blobList(encodedTxs);
             try { if ((int) netSetTxs.invoke(h, blob, (long) blob.length) != 1) throw LastFailure.of("net node transactions"); }

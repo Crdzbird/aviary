@@ -42,8 +42,9 @@ macOS 12; 1.0.1 corrects that and ships the same binaries.
 - Networked records: on a record model network `netNode.record(key:)`,
   `netNode.recordNonce(address:)` and `netNode.proveRecord(key:)` answer on
   every node, observers included. A proposer includes the list given to
-  `setTransactions`; the list is cleared when the height commits, so set the
-  next height's list after the commit and before `advance()`.
+  `setTransactions`. Validators take turns, one height each, so give the list
+  to all of them. It is cleared when the height commits: set the next height's
+  list after the commit and before `advance()`.
 - In process meshes: `Aviary.PeerMesh(nodes)` with `link`, `linkAll`, `start`,
   `advance`, `step` and `settle` relay in emission order and fire timeouts
   only when nothing is pending, for tests and single process networks.
